@@ -3356,7 +3356,7 @@ function InstructorAssessmentAndActions({ studentSessionId, submissions, process
 }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [decisionNote, setDecisionNote] = useState("");
-  const [revisedStatus, setRevisedStatus] = useState("3_proficient");
+  const [revisedStatuses, setRevisedStatuses] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const latest = submissions[0];
   const historicalChanges = new Set(outcomeHistory.map((item) => item.learningOutcome)).size < outcomeHistory.length;
@@ -3415,8 +3415,8 @@ function InstructorAssessmentAndActions({ studentSessionId, submissions, process
           {assessment.decisionNote ? <p className="mt-2"><strong>Instructor note:</strong> {assessment.decisionNote}</p> : null}
           {canDecide ? <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-black/8 pt-3">
             <button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "final_skill", assessmentId: assessment.id, decision: "approved", note: decisionNote }, assessment.id)} className="rounded-full bg-[#155f64] px-3 py-2 font-bold text-white disabled:opacity-40">Approve</button>
-            <select aria-label={`Revised level for ${assessment.learningOutcome}`} value={revisedStatus} onChange={(event) => setRevisedStatus(event.target.value)} className="rounded-lg border border-black/15 bg-white p-2">{DEMO_CANONICAL_SKILL_STATUSES.map((status) => <option key={status} value={status}>{displayOutcomeStatus(status)}</option>)}</select>
-            <button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "final_skill", assessmentId: assessment.id, decision: "revised", decidedStatus: revisedStatus, note: decisionNote }, assessment.id)} className="rounded-full border border-[#155f64]/30 px-3 py-2 font-bold text-[#155f64] disabled:opacity-40">Revise level</button>
+            <select aria-label={`Revised level for ${assessment.learningOutcome}`} value={revisedStatuses[assessment.id] ?? assessment.proposedStatus} onChange={(event) => setRevisedStatuses((current) => ({ ...current, [assessment.id]: event.target.value }))} className="rounded-lg border border-black/15 bg-white p-2">{DEMO_CANONICAL_SKILL_STATUSES.map((status) => <option key={status} value={status}>{displayOutcomeStatus(status)}</option>)}</select>
+            <button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "final_skill", assessmentId: assessment.id, decision: "revised", decidedStatus: revisedStatuses[assessment.id] ?? assessment.proposedStatus, note: decisionNote }, assessment.id)} className="rounded-full border border-[#155f64]/30 px-3 py-2 font-bold text-[#155f64] disabled:opacity-40">Revise level</button>
             <button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "final_skill", assessmentId: assessment.id, decision: "rejected", note: decisionNote }, assessment.id)} className="px-2 py-2 font-bold text-[#685c50] disabled:opacity-40">Reject</button>
           </div> : null}
         </article>)}</div>
