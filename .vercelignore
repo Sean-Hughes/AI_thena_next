@@ -1,0 +1,9 @@
+.git
+.env*
+!.env.example
+.next
+node_modules
+next.db
+prisma/*.db
+tmp
+*.log
