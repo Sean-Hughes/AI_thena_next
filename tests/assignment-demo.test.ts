@@ -42,6 +42,10 @@ test("the student workspace presents two clearly described ways to use the same 
   assert.match(component, /onClick=\{\(\) => onLearnerTab\("work"\)\}/);
   assert.match(component, /aria-current=\{learnerTab === "conversation"/);
   assert.match(component, /aria-current=\{learnerTab === "work"/);
+  assert.match(component, /Share final version/);
+  assert.match(component, /Share updated version/);
+  assert.match(component, /Your instructor can now see this version and your reflection/);
+  assert.doesNotMatch(component, /Retry the skill review|skill review is still pending|needs another attempt/);
 });
 
 test("the initial attempt is recognised as a list of levels with limited justification", () => {
