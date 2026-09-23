@@ -69,6 +69,7 @@ type RestoredDemoRun = {
   selectedSystem: string | null;
   isFixture: boolean;
   draft: { content: string; question: string };
+  submissions?: Array<{ id: string; versionNumber: number; submittedAt: string; content: string; reflection: string }>;
 };
 
 class DemoChatRequestError extends Error {
@@ -434,6 +435,8 @@ export function AssignmentDemo() {
   const [rehydrated, setRehydrated] = useState(false);
   const [restoringRun, setRestoringRun] = useState(false);
   const [inspectRunId, setInspectRunId] = useState<string | null>(null);
+  const [shareToken, setShareToken] = useState<string | null>(null);
+  const [sharedSubmissions, setSharedSubmissions] = useState<NonNullable<RestoredDemoRun["submissions"]>>([]);
   const [draftSaveStatus, setDraftSaveStatus] = useState<"saved" | "saving" | "error">("saved");
   const started = useRef(false);
   const sessionAttempt = useRef(0);
@@ -459,16 +462,19 @@ export function AssignmentDemo() {
       setView(nextView);
       setAssignmentOpen(url.searchParams.get("panel") === "assignment");
       setInspectRunId(url.searchParams.get("inspect"));
+      setShareToken(url.searchParams.get("share"));
     };
 
     syncFromBrowserHistory();
     try {
-      const inspecting = new URL(window.location.href).searchParams.has("inspect");
-      if (inspecting) {
+      const currentUrl = new URL(window.location.href);
+      const inspecting = currentUrl.searchParams.has("inspect");
+      const sharing = currentUrl.searchParams.has("share");
+      if (inspecting || sharing) {
         started.current = true;
         setRestoringRun(true);
       }
-      const stored = inspecting ? null : window.sessionStorage.getItem(DEMO_STATE_KEY);
+      const stored = inspecting || sharing ? null : window.sessionStorage.getItem(DEMO_STATE_KEY);
       if (stored) {
         const restored = JSON.parse(stored) as {
           messages?: DemoMessage[];
@@ -571,7 +577,7 @@ export function AssignmentDemo() {
   ]);
 
   useEffect(() => {
-    if (!rehydrated || !restoringRun || inspectRunId || !studentSessionId || !capabilityToken) return;
+    if (!rehydrated || !restoringRun || inspectRunId || shareToken || !studentSessionId || !capabilityToken) return;
     const controller = new AbortController();
     void fetch("/api/demo/run", {
       method: "POST",
@@ -610,10 +616,49 @@ export function AssignmentDemo() {
         setRestoringRun(false);
       });
     return () => controller.abort();
-  }, [rehydrated, restoringRun, inspectRunId, studentSessionId, capabilityToken]);
+  }, [rehydrated, restoringRun, inspectRunId, shareToken, studentSessionId, capabilityToken]);
 
   useEffect(() => {
-    if (!rehydrated || !inspectRunId) return;
+    if (!rehydrated || !shareToken) return;
+    const controller = new AbortController();
+    void fetch(`/api/demo/shared/${encodeURIComponent(shareToken)}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const data = (await response.json()) as { run?: RestoredDemoRun; error?: string };
+        if (!response.ok || !data.run) throw new Error(data.error || "This shared run could not be opened.");
+        return data.run;
+      })
+      .then((run) => {
+        if (controller.signal.aborted) return;
+        setStudentSessionId(run.studentSessionId);
+        setCapabilityToken(null);
+        setMessages(run.messages);
+        setWorkVersions(run.workVersions);
+        setProgressReviews(run.progressReviews);
+        setSupportMode(run.supportMode);
+        setSupportLevel(run.supportRung);
+        setTransferStart(run.transferStart);
+        setSelectedSystem(run.selectedSystem);
+        setIsSampleRun(run.isFixture);
+        setWorkDraft(run.draft.content || run.workVersions[0]?.content || "");
+        setWorkQuestion(run.draft.question || run.workVersions[0]?.focusQuestion || "");
+        setSharedSubmissions(run.submissions ?? []);
+        setConnectionMode("live");
+        setRestoringRun(false);
+      })
+      .catch((loadError) => {
+        if (controller.signal.aborted) return;
+        setEvidenceError(loadError instanceof Error ? loadError.message : "This shared run could not be opened.");
+        setConnectionMode("unavailable");
+        setRestoringRun(false);
+      });
+    return () => controller.abort();
+  }, [rehydrated, shareToken]);
+
+  useEffect(() => {
+    if (!rehydrated || !inspectRunId || shareToken) return;
     const controller = new AbortController();
     void fetch(`/api/demo/workspace/runs/${encodeURIComponent(inspectRunId)}`, {
       signal: controller.signal,
@@ -647,7 +692,7 @@ export function AssignmentDemo() {
         setRestoringRun(false);
       });
     return () => controller.abort();
-  }, [rehydrated, inspectRunId]);
+  }, [rehydrated, inspectRunId, shareToken]);
 
   useEffect(() => {
     if (connectionMode !== "live" || !studentSessionId || !capabilityToken || restoringRun) return;
@@ -1253,7 +1298,7 @@ export function AssignmentDemo() {
     if (
       connectionMode !== "live" ||
       !studentSessionId ||
-      (!capabilityToken && !inspectRunId) ||
+      (!capabilityToken && !inspectRunId && !shareToken) ||
       evidenceRequestInFlight.current
     ) {
       return;
@@ -1269,6 +1314,7 @@ export function AssignmentDemo() {
         body: JSON.stringify({
           studentSessionId,
           capabilityToken,
+          shareToken,
           expectedLearnerContributions: learnerMessages.length,
         }),
       });
@@ -1294,6 +1340,7 @@ export function AssignmentDemo() {
   }, [
     capabilityToken,
     inspectRunId,
+    shareToken,
     connectionMode,
     learnerMessages.length,
     studentSessionId,
@@ -1305,7 +1352,7 @@ export function AssignmentDemo() {
       view === "instructor" &&
       connectionMode === "live" &&
       studentSessionId &&
-      (capabilityToken || inspectRunId) &&
+      (capabilityToken || inspectRunId || shareToken) &&
       !evidenceSnapshot &&
       !evidenceError
     ) {
@@ -1314,6 +1361,7 @@ export function AssignmentDemo() {
   }, [
     capabilityToken,
     inspectRunId,
+    shareToken,
     connectionMode,
     evidenceError,
     evidenceSnapshot,
@@ -1373,7 +1421,7 @@ export function AssignmentDemo() {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top_left,rgba(20,112,119,0.09),transparent_36%),radial-gradient(circle_at_85%_16%,rgba(197,148,77,0.12),transparent_30%)]" />
       <div className="relative mx-auto min-h-screen w-full max-w-[1440px] px-4 pb-12 sm:px-6 lg:px-10">
         <header className="flex h-[72px] items-center justify-between border-b border-black/8">
-          <button type="button" onClick={() => inspectRunId ? window.location.assign("/demo/workspace") : navigateToView("intro")} className="text-left">
+          <button type="button" onClick={() => inspectRunId ? window.location.assign("/demo/workspace") : shareToken ? window.location.assign("/demo") : navigateToView("intro")} className="text-left">
             <span className="font-serif text-[22px] tracking-[-0.02em]">Assignment support</span>
             <span className="ml-3 hidden text-[11px] font-semibold uppercase tracking-[0.14em] text-[#71716b] sm:inline">
               New prototype
@@ -1381,6 +1429,8 @@ export function AssignmentDemo() {
           </button>
           {inspectRunId ? (
             <a href="/demo/workspace" className="rounded-full border border-black/10 bg-white/55 px-4 py-2 text-xs font-semibold text-[#55554f]">Back to workspace</a>
+          ) : shareToken ? (
+            <a href="/demo" className="rounded-full border border-black/10 bg-white/55 px-4 py-2 text-xs font-semibold text-[#55554f]">Open a fresh demo</a>
           ) : view !== "intro" ? (
             <button
               type="button"
@@ -1403,11 +1453,11 @@ export function AssignmentDemo() {
           />
         ) : (
           <>
-            {inspectRunId ? <p className="mx-auto max-w-[1160px] py-5 text-xs font-semibold text-[#155f64]">Read-only saved run · The colleague demo remains separate</p> : <ViewSwitcher
+            {inspectRunId ? <p className="mx-auto max-w-[1160px] py-5 text-xs font-semibold text-[#155f64]">Read-only saved run · The colleague demo remains separate</p> : <><ViewSwitcher
               view={view}
               onLearner={() => navigateToView("learner")}
               onInstructor={() => void openInstructor()}
-            />}
+            />{shareToken ? <p className="mx-auto -mt-3 mb-6 max-w-[1260px] rounded-xl bg-[#edf6f4] px-4 py-3 text-xs font-semibold text-[#315c55]">Read-only sample · You can explore the student and instructor views, but changes are disabled.</p> : null}</>}
             {restoringRun ? <p className="mx-auto max-w-[1160px] rounded-2xl bg-white p-8 text-sm text-[#62625c]" role="status">Loading the saved run from the database...</p> : null}
             {!restoringRun && inspectRunId && workDraft ? (
               <details className="mx-auto mb-5 max-w-[1160px] rounded-2xl bg-white px-6 py-4 ring-1 ring-black/7">
@@ -1416,14 +1466,14 @@ export function AssignmentDemo() {
                 <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#4c534f]">{workDraft}</p>
               </details>
             ) : null}
-            {!restoringRun && inspectRunId && evidenceError && connectionMode !== "live" ? (
+            {!restoringRun && (inspectRunId || shareToken) && evidenceError && connectionMode !== "live" ? (
               <section className="mx-auto max-w-3xl rounded-2xl bg-white p-8 ring-1 ring-black/7">
-                <h2 className="font-serif text-2xl">This saved run could not be opened</h2>
+                <h2 className="font-serif text-2xl">{shareToken ? "This shared run could not be opened" : "This saved run could not be opened"}</h2>
                 <p className="mt-3 text-sm text-[#62625c]">{evidenceError}</p>
-                <a href="/demo/workspace" className="mt-5 inline-block text-sm font-semibold text-[#155f64] underline">Return to the demo workspace</a>
+                <a href={shareToken ? "/demo" : "/demo/workspace"} className="mt-5 inline-block text-sm font-semibold text-[#155f64] underline">{shareToken ? "Open a fresh demo" : "Return to the demo workspace"}</a>
               </section>
             ) : null}
-            {!restoringRun && view === "learner" ? (
+            {!restoringRun && !((inspectRunId || shareToken) && evidenceError && connectionMode !== "live") && view === "learner" ? (
               <LearnerView
                 studentSessionId={studentSessionId}
                 capabilityToken={capabilityToken}
@@ -1451,6 +1501,8 @@ export function AssignmentDemo() {
                 workError={workError}
                 draftSaveStatus={draftSaveStatus}
                 isSampleRun={isSampleRun}
+                readOnly={Boolean(shareToken)}
+                sharedSubmissions={sharedSubmissions}
                 discussionWorkVersion={workVersions.find((version) => version.id === discussionWorkVersionId) ?? null}
                 onLearnerTab={setLearnerTab}
                 onWorkDraft={setWorkDraft}
@@ -1469,7 +1521,7 @@ export function AssignmentDemo() {
                 onWorked={loadWorkedExample}
                 onRetry={retryLiveSession}
               />
-            ) : !restoringRun && !(inspectRunId && evidenceError && connectionMode !== "live") ? (
+            ) : !restoringRun && !((inspectRunId || shareToken) && evidenceError && connectionMode !== "live") ? (
               <InstructorView
                 messages={messages}
                 firstProfile={firstProfile}
@@ -1755,6 +1807,8 @@ function LearnerView({
   workError,
   draftSaveStatus,
   isSampleRun,
+  readOnly,
+  sharedSubmissions,
   discussionWorkVersion,
   onLearnerTab,
   onWorkDraft,
@@ -1799,6 +1853,8 @@ function LearnerView({
   workError: string | null;
   draftSaveStatus: "saved" | "saving" | "error";
   isSampleRun: boolean;
+  readOnly: boolean;
+  sharedSubmissions: NonNullable<RestoredDemoRun["submissions"]>;
   discussionWorkVersion: StudentWorkVersionView | null;
   onLearnerTab: (tab: LearnerTab) => void;
   onWorkDraft: (value: string) => void;
@@ -1817,7 +1873,7 @@ function LearnerView({
   onWorked: () => void;
   onRetry: () => void;
 }) {
-  const ready = connectionMode === "live";
+  const ready = connectionMode === "live" && !readOnly;
   const conversationEndRef = useRef<HTMLDivElement>(null);
   const latestProgressReview = progressReviews.at(-1) ?? null;
   const [systemDraft, setSystemDraft] = useState("");
@@ -1957,7 +2013,11 @@ function LearnerView({
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#155f64] text-xs font-bold text-white">AI</span>
             <div><h2 className="text-sm font-bold">Assignment coach</h2><p className="text-xs text-[#777770]">Helps you think without writing for you</p></div>
           </div>
-          <ModeBadge mode={connectionMode} />
+          {readOnly ? (
+            <span className="rounded-full bg-[#edf6f4] px-3 py-2 text-[10px] font-bold tracking-[0.12em] text-[#155f64]">READ ONLY</span>
+          ) : (
+            <ModeBadge mode={connectionMode} />
+          )}
         </header>
 
         <nav aria-label="Choose how to work with the coach" className="border-b border-black/7 bg-[#fbfaf7] px-5 py-4 sm:px-7">
@@ -1990,7 +2050,7 @@ function LearnerView({
           </div>
         </nav>
 
-        {isSampleRun ? <p className="border-b border-[#155f64]/10 bg-[#edf6f4] px-5 py-3 text-xs leading-5 text-[#345b57] sm:px-7">Sample journey: earlier student messages, shared work, and work feedback are illustrative. New questions use the live coach. The instructor outcome review is generated from the sample evidence.</p> : null}
+        {isSampleRun ? <p className="border-b border-[#155f64]/10 bg-[#edf6f4] px-5 py-3 text-xs leading-5 text-[#345b57] sm:px-7">{readOnly ? "Sample journey: explore what the student asked, shared, revised, and submitted. This copy is read-only." : "Sample journey: earlier student messages, shared work, and work feedback are illustrative. New questions use the live coach. The instructor outcome review is generated from the sample evidence."}</p> : null}
 
         {learnerTab === "work" ? (
           <StudentWorkView
@@ -2010,6 +2070,8 @@ function LearnerView({
             onReview={onReviewWork}
             onFinalSubmission={onFinalSubmission}
             onDiscuss={onDiscussWork}
+            readOnly={readOnly}
+            sharedSubmissions={sharedSubmissions}
           />
         ) : (
         <>
@@ -2108,19 +2170,19 @@ function LearnerView({
             <div className="mt-4">
               {supportNotice ? <p className="mb-3 text-[11px] font-semibold text-[#5e6763]" role="status">{supportNotice}</p> : null}
               <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
-                {connectionMode === "live" ? (
+                {connectionMode === "live" && !readOnly ? (
                   <button type="button" onClick={onProgressReview} disabled={isSending || progressReviewLoading} className="rounded-full bg-[#252a29] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#3a403f] disabled:cursor-wait disabled:opacity-55">
                     {progressReviewLoading ? "Reviewing your progress..." : progressReviewCurrent ? "See my progress review" : latestProgressReview ? "Update my progress review" : "Review my progress"}
                   </button>
                 ) : <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#85857e]">Pre-recorded conversation</span>}
-                {connectionMode === "live" ? (
+                {connectionMode === "live" && !readOnly ? (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <button type="button" onClick={onMoreSupport} disabled={isSending || progressReviewLoading} className="text-xs font-semibold text-[#155f64] hover:underline disabled:cursor-wait disabled:no-underline disabled:opacity-55">{isSending ? "Wait for the coach to finish" : "I need a little more support"}</button>
                     <button type="button" onClick={onReducedSupport} disabled={isSending || supportMode === "independent" || progressReviewLoading} className="text-xs font-semibold text-[#155f64] hover:underline disabled:cursor-wait disabled:no-underline disabled:opacity-55">{supportMode === "independent" ? "Independent attempt active" : "Try with less support"}</button>
                   </div>
                 ) : null}
               </div>
-              {connectionMode === "live" ? <p className="mt-3 text-[11px] leading-5 text-[#777770]">Your instructor can see your progress review as part of the support you received. It is not a grade.</p> : null}
+              {connectionMode === "live" && !readOnly ? <p className="mt-3 text-[11px] leading-5 text-[#777770]">Your instructor can see your progress review as part of the support you received. It is not a grade.</p> : null}
             </div>
           ) : null}
         </div>
@@ -2148,6 +2210,8 @@ function StudentWorkView({
   onReview,
   onFinalSubmission,
   onDiscuss,
+  readOnly,
+  sharedSubmissions,
 }: {
   studentSessionId: string | null;
   capabilityToken: string | null;
@@ -2165,6 +2229,8 @@ function StudentWorkView({
   onReview: (versionId?: string, revisionReason?: string) => void;
   onFinalSubmission: () => void;
   onDiscuss: (version: StudentWorkVersionView) => void;
+  readOnly: boolean;
+  sharedSubmissions: NonNullable<RestoredDemoRun["submissions"]>;
 }) {
   const [revisionReason, setRevisionReason] = useState("");
   const latest = versions[0];
@@ -2258,7 +2324,7 @@ function StudentWorkView({
           Checking the draft against your question and the assignment criteria...
         </div>
       ) : null}
-      {latest ? <StudentWorkFeedback version={latest} onDiscuss={() => onDiscuss(latest)} onRevise={() => document.getElementById("demo-work-draft")?.focus()} /> : null}
+      {latest ? <StudentWorkFeedback version={latest} readOnly={readOnly} onDiscuss={() => onDiscuss(latest)} onRevise={() => document.getElementById("demo-work-draft")?.focus()} /> : null}
       {versions.length > 1 ? (
         <details className="rounded-2xl border border-black/8 bg-white px-5 py-4">
           <summary className="cursor-pointer text-xs font-bold text-[#155f64]">Earlier draft versions ({versions.length - 1})</summary>
@@ -2274,13 +2340,13 @@ function StudentWorkView({
           </div>
         </details>
       ) : null}
-      <FinalSubmissionView ready={ready} studentSessionId={studentSessionId} capabilityToken={capabilityToken} suggestedContent={draft} latestWorkId={latest?.id ?? null} onSubmitted={onFinalSubmission} />
+      <FinalSubmissionView ready={ready} readOnly={readOnly} initialSubmissions={sharedSubmissions} studentSessionId={studentSessionId} capabilityToken={capabilityToken} suggestedContent={draft} latestWorkId={latest?.id ?? null} onSubmitted={onFinalSubmission} />
       <p className="text-[11px] leading-5 text-[#85857e]">Your text remains yours. Avoid pasting private personal information.</p>
     </div>
   );
 }
 
-function StudentWorkFeedback({ version, onDiscuss, onRevise }: { version: StudentWorkVersionView; onDiscuss: () => void; onRevise: () => void }) {
+function StudentWorkFeedback({ version, readOnly, onDiscuss, onRevise }: { version: StudentWorkVersionView; readOnly: boolean; onDiscuss: () => void; onRevise: () => void }) {
   if (!version.reviewedAt) {
     return (
       <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
@@ -2304,20 +2370,22 @@ function StudentWorkFeedback({ version, onDiscuss, onRevise }: { version: Studen
         {version.feedbackEvidenceQuote ? <blockquote className="mt-3 border-l-2 border-[#155f64] pl-3 text-xs leading-5 text-[#52615b]">“{version.feedbackEvidenceQuote}”</blockquote> : null}
         {version.feedbackCriterion ? <p className="mt-2 text-xs text-[#52615b]">Relevant skill: <SkillText>{version.feedbackCriterion}</SkillText></p> : null}
       </details>
-      <div className="mt-5 border-t border-[#155f64]/15 pt-4">
+      {!readOnly ? <div className="mt-5 border-t border-[#155f64]/15 pt-4">
         <p className="text-xs font-bold text-[#155f64]">What will you change, and why?</p>
         <p className="mt-1 text-xs leading-5 text-[#52615b]">Decide for yourself. You can revise now or talk through the feedback first.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" onClick={onRevise} className="rounded-full bg-[#155f64] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#104f53]">Revise my work</button>
           <button type="button" onClick={onDiscuss} className="rounded-full border border-[#155f64]/25 bg-white px-4 py-2.5 text-xs font-bold text-[#155f64] hover:bg-[#e5f1ef]">Talk through this feedback</button>
         </div>
-      </div>
+      </div> : null}
     </section>
   );
 }
 
-function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggestedContent, latestWorkId, onSubmitted }: {
+function FinalSubmissionView({ ready, readOnly, initialSubmissions, studentSessionId, capabilityToken, suggestedContent, latestWorkId, onSubmitted }: {
   ready: boolean;
+  readOnly: boolean;
+  initialSubmissions: NonNullable<RestoredDemoRun["submissions"]>;
   studentSessionId: string | null;
   capabilityToken: string | null;
   suggestedContent: string;
@@ -2331,6 +2399,13 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!readOnly) return;
+    setSubmissions(initialSubmissions);
+    setContent(initialSubmissions[0]?.content ?? "");
+    setReflection(initialSubmissions[0]?.reflection ?? "");
+  }, [initialSubmissions, readOnly]);
 
   useEffect(() => {
     if (!studentSessionId) return;
@@ -2354,7 +2429,7 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
   }, [studentSessionId, restoredSessionId, content, reflection]);
 
   useEffect(() => {
-    if (!ready || !studentSessionId || !capabilityToken) return;
+    if (readOnly || !ready || !studentSessionId || !capabilityToken) return;
     let active = true;
     void fetch("/api/demo/submission", {
       method: "POST",
@@ -2371,7 +2446,7 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
       }
     }).catch(() => { if (active) setError("Saved submissions could not be loaded."); });
     return () => { active = false; };
-  }, [ready, studentSessionId, capabilityToken]);
+  }, [ready, readOnly, studentSessionId, capabilityToken]);
 
   async function submit() {
     if (!studentSessionId || !capabilityToken || busy) return;
@@ -2401,17 +2476,17 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
   return (
     <details className="rounded-2xl border border-[#155f64]/20 bg-white p-5 sm:p-6">
       <summary className="cursor-pointer text-sm font-bold text-[#155f64]">{submissions.length ? "Final version shared" : "Ready to share a final version?"}</summary>
-      <p className="mt-4 max-w-2xl text-xs leading-5 text-[#626d68]">Share the version you want your instructor to review. Your instructor will see this work, your reflection, and the learning process you chose to show here.</p>
+      <p className="mt-4 max-w-2xl text-xs leading-5 text-[#626d68]">{readOnly ? "This is the final version the student shared with the instructor, together with their reflection." : "Share the version you want your instructor to review. Your instructor will see this work, your reflection, and the learning process you chose to show here."}</p>
       {submissions.length > 0 ? <p className="mt-3 rounded-xl bg-[#edf6f4] p-3 text-xs leading-5 text-[#315c55]">Version {submissions[0].versionNumber} is available to your instructor. You can keep working and share an updated version without replacing the earlier one.</p> : null}
-      <button type="button" onClick={() => setContent(suggestedContent)} className="mt-4 text-xs font-bold text-[#155f64] underline underline-offset-4">Use my current work as a starting point</button>
+      {!readOnly ? <button type="button" onClick={() => setContent(suggestedContent)} className="mt-4 text-xs font-bold text-[#155f64] underline underline-offset-4">Use my current work as a starting point</button> : null}
       <label htmlFor="demo-final-content" className="mt-5 block text-xs font-bold">Final work to share</label>
       <textarea id="demo-final-content" value={content} onChange={(event) => setContent(event.target.value)} rows={10} maxLength={15000} disabled={!ready || busy} className="mt-2 w-full resize-y rounded-xl border border-black/10 bg-[#fbfaf7] px-4 py-3 text-sm leading-6 outline-none focus:border-[#155f64]/50" placeholder="Paste the version you want your instructor to consider." />
       <label htmlFor="demo-final-reflection" className="mt-4 block text-xs font-bold">What changed as you worked, and why?</label>
       <textarea id="demo-final-reflection" value={reflection} onChange={(event) => setReflection(event.target.value)} rows={3} maxLength={1200} disabled={!ready || busy} className="mt-2 w-full resize-y rounded-xl border border-black/10 bg-[#fbfaf7] px-4 py-3 text-sm leading-6 outline-none focus:border-[#155f64]/50" placeholder="Briefly explain a decision, revision, or uncertainty that matters." />
-      <p className="mt-2 text-[11px] text-[#626d68]">{submissions.length ? "Changes remain private in this browser until you share an updated version." : "This text remains private in this browser until you share it."}</p>
+      {!readOnly ? <><p className="mt-2 text-[11px] text-[#626d68]">{submissions.length ? "Changes remain private in this browser until you share an updated version." : "This text remains private in this browser until you share it."}</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => void submit()} disabled={!ready || busy || content.trim().length < 200 || reflection.trim().length < 20} className="rounded-full bg-[#242a29] px-5 py-3 text-xs font-bold text-white disabled:opacity-40">{busy ? "Sharing..." : submissions.length ? "Share updated version" : "Share final version"}</button>
-      </div>
+      </div></> : null}
       {notice ? <p role="status" className="mt-3 text-xs leading-5 text-[#155f64]">{notice}</p> : null}
       {error ? <p role="alert" className="mt-3 text-xs leading-5 text-amber-800">{error}</p> : null}
     </details>

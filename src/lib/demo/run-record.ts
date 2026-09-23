@@ -12,6 +12,7 @@ export async function loadDemoRun(studentSessionId: string) {
       workVersions: { orderBy: { versionNumber: "desc" } },
       progressReviews: { orderBy: { createdAt: "asc" } },
       supportControlEvents: { orderBy: { createdAt: "asc" } },
+      submissions: { orderBy: { versionNumber: "desc" } },
     },
   });
   if (!student?.session.name.startsWith(DEMO_SESSION_NAME_PREFIX)) return null;
@@ -71,5 +72,6 @@ export async function loadDemoRun(studentSessionId: string) {
       learnerContributions: review.learnerContributions,
       generatedAt: review.createdAt,
     })),
+    submissions: student.submissions,
   };
 }

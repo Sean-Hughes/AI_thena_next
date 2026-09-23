@@ -11,6 +11,7 @@ import {
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate-limit";
 import { summarizeModelUsage } from "@/lib/model-usage";
 import { ensureFinalProductReview } from "@/lib/demo/final-product-review";
+import { matchesDemoRunShareToken } from "@/lib/demo/run-share";
 import {
   deriveInstructorAnalysisState,
   parseReportStats,
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
       studentSessionId?: string;
       capabilityToken?: string;
       expectedLearnerContributions?: number;
+      shareToken?: string;
     };
     if (!payload.studentSessionId) {
       return NextResponse.json(
@@ -56,8 +58,10 @@ export async function POST(request: Request) {
         { status: 404, headers: rateLimit.headers }
       );
     }
+    const sharedReadOnly = matchesDemoRunShareToken(payload.shareToken, payload.studentSessionId);
     if (
       !(isDemoWorkspaceAuthorized(request) && isDemoWorkspaceSameOrigin(request)) &&
+      !sharedReadOnly &&
       !matchesLearnerCapability(
         payload.capabilityToken,
         authorization.accessTokenHash
@@ -87,7 +91,7 @@ export async function POST(request: Request) {
     if (!evidenceComplete) {
       reportError =
         "Outcome ratings were not generated because the learner conversation and evidence record do not match.";
-    } else {
+    } else if (!sharedReadOnly) {
       try {
         const result = await ensureDemoInstructorSnapshot({
           sessionId: authorization.sessionId,
@@ -110,6 +114,7 @@ export async function POST(request: Request) {
       include: { assessments: { select: { id: true } } },
     });
     if (
+      !sharedReadOnly &&
       latestSubmission &&
       latestSubmission.assessments.length < DEMO_SNAPSHOT_OUTCOMES.length &&
       process.env.ANTHROPIC_API_KEY?.trim()

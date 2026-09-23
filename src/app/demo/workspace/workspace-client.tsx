@@ -69,6 +69,7 @@ export function DemoWorkspace() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [labels, setLabels] = useState<Record<string, string>>({});
+  const [shareLinks, setShareLinks] = useState<Record<string, string>>({});
 
   const loadRuns = useCallback(async () => {
     setLoading(true);
@@ -212,6 +213,22 @@ export function DemoWorkspace() {
     }
   }
 
+  async function shareRun(id: string) {
+    setBusy(id);
+    setError(null);
+    try {
+      const data = await responseJson<{ url: string }>(await fetch(`/api/demo/workspace/runs/${encodeURIComponent(id)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "share" }),
+      }));
+      setShareLinks((current) => ({ ...current, [id]: data.url }));
+    } catch (shareError) {
+      setError(shareError instanceof Error ? shareError.message : "A colleague link could not be created.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-[#f5f3ee] px-4 py-8 text-[#242421] sm:px-6 lg:px-10">
       <div className="mx-auto max-w-[1160px]">
@@ -287,7 +304,9 @@ export function DemoWorkspace() {
                       <input aria-label={`Label for ${run.learnerName}`} value={labels[run.id] ?? run.label} onChange={(event) => setLabels((current) => ({ ...current, [run.id]: event.target.value }))} maxLength={80} className="min-w-[180px] flex-1 rounded-lg border border-black/12 px-3 py-2 text-xs outline-[#155f64]" />
                       <button type="button" disabled={busy !== null || labels[run.id] === run.label} onClick={() => void updateRun(run.id, "label", labels[run.id])} className="rounded-full px-3 py-2 text-xs font-bold text-[#155f64] disabled:opacity-40">Save label</button>
                       <button type="button" disabled={busy !== null} onClick={() => void updateRun(run.id, "pin", !run.pinned)} className="rounded-full px-3 py-2 text-xs font-bold text-[#155f64] disabled:opacity-40">{run.pinned ? "Unpin" : "Pin"}</button>
+                      <button type="button" disabled={busy !== null} onClick={() => void shareRun(run.id)} className="rounded-full border border-[#155f64]/25 px-3 py-2 text-xs font-bold text-[#155f64] disabled:opacity-40">Create colleague link</button>
                     </div>
+                    {shareLinks[run.id] ? <div className="mt-3 rounded-xl bg-[#edf6f4] p-3 text-xs leading-5 text-[#315c55]"><p className="font-bold">Read-only colleague link</p><p className="mt-1 break-all">{shareLinks[run.id]}</p><div className="mt-2 flex flex-wrap gap-3"><button type="button" onClick={() => void navigator.clipboard.writeText(shareLinks[run.id])} className="font-bold underline underline-offset-2">Copy link</button><a href={shareLinks[run.id]} className="font-bold underline underline-offset-2">Open link</a></div></div> : null}
                   </article>
                 ))}
                 {!loading && runs.length === 0 ? <p className="rounded-xl bg-white p-6 text-sm text-[#62625c]">No runs match this search yet.</p> : null}

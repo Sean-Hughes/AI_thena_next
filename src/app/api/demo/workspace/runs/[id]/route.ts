@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ensureDatabaseReady, prisma } from "@/lib/db";
 import { loadDemoRun } from "@/lib/demo/run-record";
 import { createLearnerCapability } from "@/lib/learner-capability";
+import { createDemoRunShareToken } from "@/lib/demo/run-share";
 import {
   isDemoWorkspaceAuthorized,
   isDemoWorkspaceSameOrigin,
@@ -34,7 +35,7 @@ export async function POST(request: Request, context: Context) {
     const run = await loadDemoRun(id);
     if (!run) return NextResponse.json({ error: "Demo run not found." }, { status: 404 });
     const payload = (await request.json()) as {
-      action?: "label" | "pin" | "resume";
+      action?: "label" | "pin" | "resume" | "share";
       label?: string;
       pinned?: boolean;
       takeOver?: boolean;
@@ -62,6 +63,13 @@ export async function POST(request: Request, context: Context) {
       return NextResponse.json({ run, capabilityToken: capability.token }, {
         headers: { "Cache-Control": "no-store" },
       });
+    }
+    if (payload.action === "share") {
+      const token = createDemoRunShareToken(id);
+      const origin = new URL(request.url).origin;
+      return NextResponse.json({
+        url: `${origin}/demo?view=learner&share=${encodeURIComponent(token)}`,
+      }, { headers: { "Cache-Control": "no-store" } });
     }
     return NextResponse.json({ error: "Unknown workspace action." }, { status: 400 });
   } catch (error) {
