@@ -40,7 +40,7 @@ test("one contribution cannot be interpreted as proficiency", () => {
     1
   );
 
-  assert.equal(assessment.status, "3_approaching");
+  assert.equal(assessment.status, "2_developing");
   assert.equal(assessment.confidence, "low");
 });
 
@@ -101,7 +101,7 @@ test("many turns cannot turn one cited skill attempt into proficiency", () => {
     ],
     10
   );
-  assert.equal(singleSource.status, "3_approaching");
+  assert.equal(singleSource.status, "2_developing");
   assert.equal(singleSource.confidence, "low");
   assert.equal(separateSources.status, "4_proficient");
 });
@@ -202,8 +202,9 @@ test("the instructor interface leads with reusable decision questions", () => {
   assert.match(source, /What still needs checking/);
   assert.match(source, /RECOMMENDED NEXT STEP|Recommended next step/);
   assert.match(source, /How much support did the student use\?/);
-  assert.match(source, /Progress through the assignment/);
+  assert.match(source, /What the student has worked on/);
   assert.match(source, /How the student is applying the skills/);
+  assert.match(source, /Evidence behind the process scores/);
   assert.match(source, /Student work behind this interpretation/);
   assert.match(source, /How the student&apos;s work changed/);
   assert.match(source, /What is this summary based on\?/);
@@ -213,13 +214,16 @@ test("the instructor interface leads with reusable decision questions", () => {
   assert.match(source, /Progress summary not ready/);
   assert.match(source, /will not draw conclusions until it can review the complete, current conversation/);
 
-  const story = source.indexOf("What you need to know");
-  const progress = source.indexOf("Progress through the assignment");
-  const outcomes = source.indexOf("How the student is applying the skills");
-  const development = source.indexOf("How the student&apos;s work changed");
-  const boundaries = source.indexOf("Keep in mind");
+  const renderedInterface = source.slice(source.indexOf("function InstructorBriefingView"));
+  const story = renderedInterface.indexOf("What you need to know");
+  const skillsOverview = renderedInterface.indexOf("<InstructorAssessmentAndActions");
+  const progress = renderedInterface.indexOf("What the student has worked on");
+  const outcomes = renderedInterface.indexOf("Evidence behind the process scores");
+  const development = renderedInterface.indexOf("How the student&apos;s work changed");
+  const boundaries = renderedInterface.indexOf("Keep in mind");
 
-  assert.ok(story < progress);
+  assert.ok(story < skillsOverview);
+  assert.ok(skillsOverview < progress);
   assert.ok(progress < outcomes);
   assert.ok(outcomes < development);
   assert.ok(development < boundaries);

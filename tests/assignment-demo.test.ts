@@ -9,13 +9,13 @@ import {
 } from "../src/lib/demo/complex-systems-demo.ts";
 import { INSTRUCTOR_SNAPSHOT_FIXTURE } from "../src/lib/demo/instructor-snapshot-fixture.ts";
 
-test("the focused demo uses the supplied zero-to-five #SystemAnalysis rubric", () => {
+test("the focused demo uses one clear zero-to-four skills rubric", () => {
   assert.deepEqual(SYSTEMS_SOCIETY_DEMO.assignment.rubricScale, {
     minimum: 0,
-    maximum: 5,
+    maximum: 4,
   });
   assert.equal(SYSTEMS_SOCIETY_DEMO.outcome.label, "#SystemAnalysis");
-  assert.equal(SYSTEMS_SOCIETY_DEMO.outcome.rubric.length, 6);
+  assert.equal(SYSTEMS_SOCIETY_DEMO.outcome.rubric.length, 5);
 });
 
 test("the demo orients a first-time visitor without predetermining their system", () => {
@@ -76,24 +76,24 @@ test("the worked example includes authentic confusion and an attempted answer re
   assert.match(learnerTurns, /write the system analysis section for me/i);
   assert.equal(profile.answerRequest, true);
   assert.equal(profile.usefulness, false);
-  assert.equal(getEvidenceBand(profile), 3);
+  assert.equal(getEvidenceBand(profile), 2);
 });
 
-test("a strong multilevel analysis earns a bounded band four", () => {
+test("a strong multilevel analysis earns proficient band three", () => {
   const profile = analyzeReasoning(SYSTEMS_SOCIETY_DEMO.improvedAttempt);
   assert.equal(profile.explanatoryChallenge, true);
   assert.equal(profile.attributes, true);
   assert.equal(profile.crossLevelInteractions, true);
   assert.equal(profile.usefulness, true);
-  assert.equal(getEvidenceBand(profile), 4);
+  assert.equal(getEvidenceBand(profile), 3);
 });
 
-test("band five requires evidence of considering an alternative decomposition", () => {
+test("advanced band four requires evidence of considering an alternative decomposition", () => {
   const profile = analyzeReasoning(
     `${SYSTEMS_SOCIETY_DEMO.improvedAttempt} An alternative decomposition by passenger journey instead of organisational level could reveal where transfers create the greatest burden.`
   );
   assert.equal(profile.alternativeDecomposition, true);
-  assert.equal(getEvidenceBand(profile), 5);
+  assert.equal(getEvidenceBand(profile), 4);
 });
 
 test("the interactive demo uses real AI_thena services and keeps instructor check-ins non-terminal", () => {

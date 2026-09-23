@@ -8,7 +8,7 @@ type CohortData = {
   shown: number;
   truncated: boolean;
   counts: { checkIn: number; monitor: number; continue: number; finalShared: number };
-  skills: Array<{ label: string; assessable: number; notYetObserved: number; atOrAbove3: number }>;
+  skills: Array<{ label: string; processAssessable: number; processAtOrAbove3: number; finalAssessable: number; finalAtOrAbove3: number; notYetObserved: number }>;
   rows: Array<{
     id: string;
     label: string;
@@ -19,7 +19,8 @@ type CohortData = {
     messages: number;
     drafts: number;
     hasFinal: boolean;
-    skills: Array<{ label: string; status: string; score: number | null }>;
+    finalReviewReady: boolean;
+    skills: Array<{ label: string; processStatus: string; processScore: number | null; finalStatus: string | null; finalScore: number | null }>;
     lastCheckIn: { action: string; at: string } | null;
   }>;
 };
@@ -63,14 +64,14 @@ export function CohortView() {
           {[["May need a check-in", data.counts.checkIn], ["Watch next attempt", data.counts.monitor], ["Can continue", data.counts.continue], ["Final work shared", data.counts.finalShared]].map(([label, value]) => <article key={label} className="rounded-2xl bg-white p-5 ring-1 ring-black/7"><p className="text-xs font-bold text-[#62665f]">{label}</p><p className="mt-2 font-serif text-4xl">{value}</p></article>)}
         </section>
         <section className="mt-7 rounded-[24px] bg-white p-6 ring-1 ring-black/7">
-          <h2 className="font-serif text-2xl">Skills across this group</h2><p className="mt-2 text-xs leading-5 text-[#66665f]">Only students with work that can be judged are included in each skill denominator. “Not yet observed” is not a low score.</p>
-          <div className="mt-5 grid gap-3 md:grid-cols-2">{data.skills.map((skill) => <article key={skill.label} className="rounded-xl bg-[#f5f7f5] p-4 text-xs"><h3 className="font-bold text-[#075dcc]">{skill.label}</h3><p className="mt-2">{skill.assessable > 0 ? `${skill.atOrAbove3} of ${skill.assessable} ${skill.assessable === 1 ? "student" : "students"} with assessable work ${skill.assessable === 1 ? "is" : "are"} at provisional 3/5 or above.` : "No student has shown assessable work for this skill yet."}</p><p className="mt-1 text-[#66665f]">{skill.notYetObserved} not yet observed.</p></article>)}</div>
+          <h2 className="font-serif text-2xl">Skills across this group</h2><p className="mt-2 text-xs leading-5 text-[#66665f]">Process evidence and final work are shown separately. Only students with relevant evidence are included in each denominator. “Not yet observed” is not a low score.</p>
+          <div className="mt-5 grid gap-3 md:grid-cols-2">{data.skills.map((skill) => <article key={skill.label} className="rounded-xl bg-[#f5f7f5] p-4 text-xs"><h3 className="font-bold text-[#075dcc]">{skill.label}</h3><p className="mt-2"><strong>Learning process:</strong> {skill.processAssessable > 0 ? `${skill.processAtOrAbove3} of ${skill.processAssessable} at 3/4 or above.` : "No process evidence can be scored yet."}</p><p className="mt-1"><strong>Final work:</strong> {skill.finalAssessable > 0 ? `${skill.finalAtOrAbove3} of ${skill.finalAssessable} at 3/4 or above.` : "No reviewed final-work evidence yet."}</p><p className="mt-2 text-[#66665f]">{skill.notYetObserved} not yet observed in either view.</p></article>)}</div>
         </section>
         <section className="mt-7 rounded-[24px] bg-white p-6 ring-1 ring-black/7"><h2 className="font-serif text-2xl">Students and next moves</h2><p className="mt-2 text-xs text-[#66665f]">Open any run to inspect the evidence before deciding what to do.</p>
           <div className="mt-5 space-y-3">{data.rows.map((row) => <article key={row.id} className="rounded-2xl border border-black/8 p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">{row.label}{row.fixture ? <span className="ml-2 text-[10px] text-[#77613a]">Prepared example</span> : null}</h3><p className="mt-1 text-xs text-[#66665f]">{row.stage} · {row.messages} {row.messages === 1 ? "message" : "messages"} · {row.drafts} {row.drafts === 1 ? "draft" : "drafts"} · {row.hasFinal ? "Final version shared" : "No final version"}</p></div><span className={`rounded-full px-3 py-1.5 text-xs font-bold ${row.attention === "check_in" ? "bg-amber-100 text-amber-900" : row.attention === "monitor" ? "bg-[#f2eee2] text-[#725b34]" : "bg-[#e5f3ef] text-[#155f64]"}`}>{attentionText[row.attention]}</span></div>
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">{row.label}{row.fixture ? <span className="ml-2 text-[10px] text-[#77613a]">Prepared example</span> : null}</h3><p className="mt-1 text-xs text-[#66665f]">{row.stage} · {row.messages} {row.messages === 1 ? "message" : "messages"} · {row.drafts} {row.drafts === 1 ? "draft" : "drafts"} · {row.hasFinal ? row.finalReviewReady ? "Final review ready" : "Final review pending" : "No final version"}</p></div><span className={`rounded-full px-3 py-1.5 text-xs font-bold ${row.attention === "check_in" ? "bg-amber-100 text-amber-900" : row.attention === "monitor" ? "bg-[#f2eee2] text-[#725b34]" : "bg-[#e5f3ef] text-[#155f64]"}`}>{row.hasFinal && !row.finalReviewReady ? "Final review pending" : attentionText[row.attention]}</span></div>
             <p className="mt-3 text-xs leading-5"><strong>Suggested next move:</strong> {row.recommendedAction}</p>
-            <div className="mt-3 flex flex-wrap gap-2">{row.skills.map((skill) => <span key={skill.label} className="rounded-md bg-[#f5f7f5] px-2 py-1 text-[11px]"><span className="text-[#075dcc]">{skill.label}</span> {skill.score === null ? "not observed" : `${skill.score}/5`}</span>)}</div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">{row.skills.map((skill) => <div key={skill.label} className="rounded-md bg-[#f5f7f5] px-3 py-2 text-[11px]"><span className="font-bold text-[#075dcc]">{skill.label}</span><p className="mt-1">Process: {skill.processScore === null ? "not observed" : `${skill.processScore}/4`}</p><p>Final: {skill.finalScore === null ? row.hasFinal && !row.finalReviewReady ? "review pending" : "not observed" : `${skill.finalScore}/4`}</p></div>)}</div>
             {row.lastCheckIn ? <p className="mt-3 text-[11px] text-[#66665f]">Instructor recorded: {row.lastCheckIn.action.replaceAll("_", " ")} on {new Date(row.lastCheckIn.at).toLocaleString()}</p> : null}
             <a href={`/demo?view=instructor&inspect=${encodeURIComponent(row.id)}`} className="mt-4 inline-block text-xs font-bold text-[#155f64] underline underline-offset-4">Inspect student evidence →</a>
           </article>)}</div>

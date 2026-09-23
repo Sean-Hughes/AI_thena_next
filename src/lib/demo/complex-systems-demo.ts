@@ -43,7 +43,7 @@ export const SYSTEMS_SOCIETY_DEMO = {
       "Add learning-outcome footnotes",
       "Include a word count before the references",
     ],
-    rubricScale: { minimum: 0, maximum: 5 },
+    rubricScale: { minimum: 0, maximum: 4 },
   },
   instructorEvidence: {
     schemaVersion: "1.0",
@@ -335,8 +335,7 @@ export const SYSTEMS_SOCIETY_DEMO = {
       rubric: [
         "No usable submission.",
         "Does not identify or use evidence effectively when prompted.",
-        "Shows a developing understanding with major gaps and remains below course requirements.",
-        "Uses evidence only somewhat accurately or presents it confusingly; evaluation of evidence is limited.",
+        "Uses evidence partly or inconsistently; important links between evidence and claims remain unclear.",
         "Uses appropriate evidence clearly and accessibly and, when relevant, evaluates its appropriateness or effectiveness.",
         "Explains and justifies how evidence was selected and used and, when relevant, evaluates its presentation with well-supported reasoning.",
       ],
@@ -349,8 +348,7 @@ export const SYSTEMS_SOCIETY_DEMO = {
       rubric: [
         "No usable submission.",
         "Does not deconstruct the system accurately or distinguish an appropriate level of analysis.",
-        "Shows a developing understanding with major gaps and remains below course requirements.",
-        "Deconstructs the system only partly effectively or misses relevant levels or the explanatory purpose.",
+        "Deconstructs the system only partly effectively or misses relevant levels, interactions, or the explanatory purpose.",
         "Uses plausible components and appropriate levels, explains why the decomposition is useful, and identifies meaningful interactions between levels.",
         "Justifies why the chosen decomposition best addresses a clear explanatory challenge, explains the significance of the levels and their interactions, and - where useful - compares alternative decompositions.",
       ],
@@ -363,8 +361,7 @@ export const SYSTEMS_SOCIETY_DEMO = {
       rubric: [
         "No usable submission.",
         "Does not identify an emergent property accurately or fails to apply the concept.",
-        "Shows a developing understanding with major gaps and remains below course requirements.",
-        "Identifies emergence only somewhat accurately or proposes weak or implausible causes.",
+        "Identifies emergence only partly accurately or proposes an incomplete or weak causal explanation.",
         "Accurately identifies an emergent property and plausible causes and, when relevant, explains its significance.",
         "Justifies why the property is emergent, explains how specific interactions produce it, and connects its significance or likely conditions to the system's problems or goals.",
       ],
@@ -377,8 +374,7 @@ export const SYSTEMS_SOCIETY_DEMO = {
       rubric: [
         "No usable submission.",
         "Does not meet professional expectations for tone, attribution, formatting, guidelines, or proofreading.",
-        "Shows a developing understanding with major gaps and remains below course requirements.",
-        "Meets some professional expectations but contains notable problems with conventions, attribution, formatting, or editing.",
+        "Meets some professional expectations but contains important problems with conventions, attribution, formatting, or editing.",
         "Communicates professionally, attributes sources, follows the required conventions, and proofreads effectively.",
         "Demonstrates nuanced judgment about how to communicate appropriately for the audience, context, and discipline.",
       ],
@@ -397,8 +393,7 @@ export const SYSTEMS_SOCIETY_DEMO = {
     rubric: [
       "No usable submission.",
       "Does not deconstruct the system accurately or distinguish an appropriate level of analysis.",
-      "Shows a developing understanding with major gaps and remains below the course requirements.",
-      "Deconstructs the system only partly effectively or misses relevant levels or the explanatory purpose.",
+      "Deconstructs the system only partly effectively or misses relevant levels, interactions, or the explanatory purpose.",
       "Uses plausible components and appropriate levels, explains why the decomposition is useful, and identifies meaningful interactions between levels.",
       "Justifies why the chosen decomposition best addresses a clear explanatory challenge, explains the significance of the levels and their interactions, and - where useful - compares alternative decompositions.",
     ],
@@ -635,16 +630,16 @@ export function getEvidenceBand(profile: ReasoningProfile) {
     profile.alternativeDecomposition &&
     profile.usefulness
   ) {
-    return 5;
+    return 4;
   }
   if (
     profile.observedCount >= 7 &&
     profile.crossLevelInteractions &&
     profile.usefulness
   ) {
-    return 4;
+    return 3;
   }
-  if (profile.observedCount >= 5) return 3;
+  if (profile.observedCount >= 5) return 2;
   if (profile.observedCount >= 2) return 2;
   return 1;
 }

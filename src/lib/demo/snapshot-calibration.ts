@@ -6,6 +6,8 @@ export type DemoSnapshotAssessment = {
     | "0_no_submission"
     | "1_beginning"
     | "2_developing"
+    | "3_proficient"
+    | "4_advanced"
     | "3_approaching"
     | "4_proficient"
     | "5_advanced";
@@ -18,7 +20,7 @@ export type DemoSnapshotAssessment = {
 };
 
 export function hasRelevantStudentEvidence(assessment: { status: string; evidenceSummary: string; opportunity?: string; applicationObserved?: boolean | null }) {
-  if (!/^[1-5]_(?:beginning|developing|approaching|proficient|advanced)$/.test(assessment.status)) {
+  if (!/^(?:1_beginning|2_developing|3_(?:approaching|proficient)|4_(?:proficient|advanced)|5_advanced)$/.test(assessment.status)) {
     return false;
   }
   if (assessment.opportunity && assessment.opportunity !== "unknown") {
@@ -68,12 +70,14 @@ export function calibrateDemoSnapshotAssessments(
     if (
       (learnerContributions < 2 ||
         (assessment.evidenceReferences && new Set(assessment.evidenceReferences.map((reference) => `${reference.type}:${reference.id}`)).size < 2)) &&
-      (assessment.status === "4_proficient" ||
+      (assessment.status === "3_proficient" ||
+        assessment.status === "4_advanced" ||
+        assessment.status === "4_proficient" ||
         assessment.status === "5_advanced")
     ) {
       return {
         ...assessment,
-        status: "3_approaching" as const,
+        status: "2_developing" as const,
         confidence: "low" as const,
       };
     }

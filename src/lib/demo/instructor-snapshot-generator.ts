@@ -13,8 +13,8 @@ import {
 import { SYSTEMS_SOCIETY_DEMO } from "./complex-systems-demo";
 import { calibrateDemoSnapshotAssessments } from "./snapshot-calibration";
 
-export const DEMO_SNAPSHOT_SCHEMA_VERSION = "demo-instructor-snapshot-next-1.0.0";
-export const DEMO_SNAPSHOT_PROMPT_VERSION = "demo-instructor-snapshot-next-prompt-1.0.0";
+export const DEMO_SNAPSHOT_SCHEMA_VERSION = "demo-instructor-snapshot-next-1.1.0";
+export const DEMO_SNAPSHOT_PROMPT_VERSION = "demo-instructor-snapshot-next-prompt-1.1.0";
 
 export const DEMO_SNAPSHOT_OUTCOMES = SYSTEMS_SOCIETY_DEMO.outcomes.map(
   (outcome) => outcome.label
@@ -139,10 +139,11 @@ EVIDENCE BOUNDARIES
 - A request for clarification or a statement of uncertainty is not a successful demonstration.
 - Set opportunity to not_offered when no fair task invited this skill, offered_not_attempted when a fair task was offered but not attempted, or attempted when the student made a relevant attempt. Use not_evidenced for not_offered and 0_no_submission only for offered_not_attempted.
 - Set applicationObserved true only when the student actually applied the outcome to a task. Planning to apply it, recalling requirements, and AI-authored suggestions are false. For #EvidenceBased, naming possible sources without using a source is false. For #Professionalism, recalling APA or formatting requirements without applying them in writing is false.
+- Use only this 0-4 scale for a scored outcome: 1_beginning, 2_developing, 3_proficient, or 4_advanced. Use not_evidenced when the work does not yet support a judgment. Because this is process evidence rather than a submitted final product, do not use 0_no_submission.
 - Interpret the same response differently depending on the support provided.
 - Do not claim mastery, transfer, durable learning, or independence from one conversation or one reduced-support attempt.
-- Require at least two substantive relevant learner contributions before rating 4_proficient or 5_advanced.
-- Require a meaningfully changed context under reduced support before rating 5_advanced.
+- Require at least two substantive relevant student contributions before rating 3_proficient or 4_advanced.
+- Require a meaningfully changed context under reduced support before rating 4_advanced.
 - If an unresolved high-severity misconception concerns an outcome, cap that outcome at 2_developing.
 - Professionalism requires learner-authored application of conventions. Recalling assignment rules is not sufficient.
 - Write for a busy university instructor. Use ordinary teaching language and the configured course terms. Always call the person "the student", never "the learner". Prefer "the student showed" and "has not yet shown". Avoid assessment-system language such as "assessable evidence", "fair opportunity", "evidence package", and "learner-authored" in the summary.
@@ -294,7 +295,7 @@ export async function ensureDemoInstructorSnapshot(input: {
       const systemAnalysis = learningOutcome === "#SystemAnalysis";
       const emergent = learningOutcome === "#EmergentProperties";
       const scored = !isEarly && (systemAnalysis || (!isStuck && emergent));
-      const status = !scored ? "not_evidenced" : isStuck ? "2_developing" : systemAnalysis ? "4_proficient" : "3_approaching";
+      const status = !scored ? "not_evidenced" : isStuck ? "2_developing" : systemAnalysis ? "3_proficient" : "2_developing";
       const evidenceSummary = !scored
         ? `The prepared example has not shown application of ${learningOutcome}. Check the next relevant piece of student work before rating it.`
         : isStuck

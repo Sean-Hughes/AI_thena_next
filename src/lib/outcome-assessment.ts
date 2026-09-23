@@ -3,6 +3,9 @@ export const VALID_OUTCOME_STATUSES = [
   "0_no_submission",
   "1_beginning",
   "2_developing",
+  "3_proficient",
+  "4_advanced",
+  // Legacy values retained so existing saved runs remain readable.
   "3_approaching",
   "4_proficient",
   "5_advanced",

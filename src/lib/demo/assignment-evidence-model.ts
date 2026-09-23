@@ -55,13 +55,13 @@ export type MilestoneProgress = AssignmentEvidenceMilestone & {
 export function assignmentProgressLabel(status: AssignmentProgressStatus) {
   switch (status) {
     case "evidence_available":
-      return "Completed for now";
+      return "Evidence available";
     case "needs_revision":
-      return "Needs more work";
+      return "Needs more evidence";
     case "in_progress":
-      return "Working on this";
+      return "Evidence emerging";
     default:
-      return "Not started";
+      return "Not yet observed";
   }
 }
 

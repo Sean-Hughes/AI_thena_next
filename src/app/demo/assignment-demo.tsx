@@ -22,6 +22,12 @@ import { DEMO_OPENING_MESSAGE } from "@/lib/demo/demo-opening";
 import { DEMO_STATE_KEY } from "@/lib/demo/browser-state";
 import { hasRelevantStudentEvidence } from "@/lib/demo/snapshot-calibration";
 import { selectSkillPriority } from "@/lib/demo/instructor-skill-selection";
+import {
+  DEMO_CANONICAL_SKILL_STATUSES,
+  DEMO_SKILL_RUBRIC,
+  demoSkillScore,
+  demoSkillStatusText,
+} from "@/lib/demo/skill-rubric";
 import { hasPotentialReviewableWork, type LearnerProgressReview } from "@/lib/demo/learner-progress-review";
 import {
   cleanStudentWork,
@@ -1615,7 +1621,7 @@ function AssignmentBrief({ onClose }: { onClose: () => void }) {
             </section>
 
             <section className="mt-7 border-t border-black/8 pt-7">
-              <p className="text-xs font-bold uppercase tracking-[0.11em] text-[#81745f]">Assessed learning outcomes · select one to see its 0-5 rubric</p>
+              <p className="text-xs font-bold uppercase tracking-[0.11em] text-[#81745f]">Assessed skills · select one to see its 0-4 rubric</p>
               <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Learning outcome rubrics">
                 {SYSTEMS_SOCIETY_DEMO.outcomes.map((outcome) => (
                   <button
@@ -2360,7 +2366,7 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
     return () => { active = false; };
   }, [ready, studentSessionId, capabilityToken]);
 
-  async function submit(action: "submit" | "assess", submissionId?: string) {
+  async function submit() {
     if (!studentSessionId || !capabilityToken || busy) return;
     setBusy(true);
     setError(null);
@@ -2369,17 +2375,15 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
       const response = await fetch("/api/demo/submission", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, studentSessionId, capabilityToken, content, reflection, sourceWorkId: latestWorkId, submissionId }),
+        body: JSON.stringify({ action: "submit", studentSessionId, capabilityToken, content, reflection, sourceWorkId: latestWorkId }),
       });
       const data = await response.json() as { submission?: { id: string; versionNumber: number; submittedAt: string }; assessmentState?: string; error?: string };
       if (data.submission) {
         setSubmissions((current) => [{ ...data.submission!, reflection }, ...current.filter((item) => item.id !== data.submission!.id)]);
         onSubmitted();
-        setNotice(data.assessmentState === "ready"
-          ? `Submission ${data.submission.versionNumber} saved. Your instructor can review the proposed skill scores; this is not an automatic grade.`
-          : `Submission ${data.submission.versionNumber} saved. The instructor's provisional skill review is still pending.`);
+        setNotice(`Final version ${data.submission.versionNumber} shared. Your instructor can now see this version and your reflection.`);
       }
-      if (!response.ok) setError(data.error ?? "The submission could not be reviewed.");
+      if (!response.ok && !data.submission) setError(data.error ?? "The final version could not be shared.");
     } catch {
       setError("The submission could not be sent. Please try again.");
     } finally {
@@ -2389,18 +2393,17 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
 
   return (
     <details className="rounded-2xl border border-[#155f64]/20 bg-white p-5 sm:p-6">
-      <summary className="cursor-pointer text-sm font-bold text-[#155f64]">Ready to share a final version?</summary>
-      <p className="mt-4 max-w-2xl text-xs leading-5 text-[#626d68]">This is separate from asking for feedback on a draft. Your instructor can compare what you submitted with the reasoning and revisions you showed while working. AI proposes skill-by-skill judgments for the instructor to check; it does not issue a grade.</p>
-      {submissions.length > 0 ? <p className="mt-3 text-xs text-[#44635d]">{submissions.length} final version{submissions.length === 1 ? "" : "s"} saved. You can submit an updated version without erasing the earlier one.</p> : null}
+      <summary className="cursor-pointer text-sm font-bold text-[#155f64]">{submissions.length ? "Final version shared" : "Ready to share a final version?"}</summary>
+      <p className="mt-4 max-w-2xl text-xs leading-5 text-[#626d68]">Share the version you want your instructor to review. Your instructor will see this work, your reflection, and the learning process you chose to show here.</p>
+      {submissions.length > 0 ? <p className="mt-3 rounded-xl bg-[#edf6f4] p-3 text-xs leading-5 text-[#315c55]">Version {submissions[0].versionNumber} is available to your instructor. You can keep working and share an updated version without replacing the earlier one.</p> : null}
       <button type="button" onClick={() => setContent(suggestedContent)} className="mt-4 text-xs font-bold text-[#155f64] underline underline-offset-4">Use my current work as a starting point</button>
       <label htmlFor="demo-final-content" className="mt-5 block text-xs font-bold">Final work to share</label>
       <textarea id="demo-final-content" value={content} onChange={(event) => setContent(event.target.value)} rows={10} maxLength={15000} disabled={!ready || busy} className="mt-2 w-full resize-y rounded-xl border border-black/10 bg-[#fbfaf7] px-4 py-3 text-sm leading-6 outline-none focus:border-[#155f64]/50" placeholder="Paste the version you want your instructor to consider." />
       <label htmlFor="demo-final-reflection" className="mt-4 block text-xs font-bold">What changed as you worked, and why?</label>
       <textarea id="demo-final-reflection" value={reflection} onChange={(event) => setReflection(event.target.value)} rows={3} maxLength={1200} disabled={!ready || busy} className="mt-2 w-full resize-y rounded-xl border border-black/10 bg-[#fbfaf7] px-4 py-3 text-sm leading-6 outline-none focus:border-[#155f64]/50" placeholder="Briefly explain a decision, revision, or uncertainty that matters." />
-      <p className="mt-2 text-[11px] text-[#626d68]">This final version is kept in this browser until you share it. Sharing saves a permanent version for the instructor.</p>
+      <p className="mt-2 text-[11px] text-[#626d68]">{submissions.length ? "Changes remain private in this browser until you share an updated version." : "This text remains private in this browser until you share it."}</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void submit("submit")} disabled={!ready || busy || content.trim().length < 200 || reflection.trim().length < 20} className="rounded-full bg-[#242a29] px-5 py-3 text-xs font-bold text-white disabled:opacity-40">{busy ? "Saving and reviewing..." : "Share final version"}</button>
-        {submissions[0] && error ? <button type="button" onClick={() => void submit("assess", submissions[0].id)} disabled={busy} className="text-xs font-bold text-[#155f64] underline">Retry the skill review</button> : null}
+        <button type="button" onClick={() => void submit()} disabled={!ready || busy || content.trim().length < 200 || reflection.trim().length < 20} className="rounded-full bg-[#242a29] px-5 py-3 text-xs font-bold text-white disabled:opacity-40">{busy ? "Sharing..." : submissions.length ? "Share updated version" : "Share final version"}</button>
       </div>
       {notice ? <p role="status" className="mt-3 text-xs leading-5 text-[#155f64]">{notice}</p> : null}
       {error ? <p role="alert" className="mt-3 text-xs leading-5 text-amber-800">{error}</p> : null}
@@ -2620,17 +2623,7 @@ function outcomeKey(value: string) {
 }
 
 function displayOutcomeStatus(value: string | null | undefined) {
-  if (
-    !value ||
-    /not.evidenced|no submission|not submitted|^0(?:\b|_)/i.test(value.trim())
-  ) {
-    return "Not enough evidence yet";
-  }
-  const band = value.match(/\b([0-5])(?:\b|_)/);
-  if (band) {
-    return `Provisional ${band[1]}/${SYSTEMS_SOCIETY_DEMO.assignment.rubricScale.maximum}`;
-  }
-  return humanizeStatus(value);
+  return demoSkillStatusText(value);
 }
 
 function selectActiveMilestone(milestones: MilestoneProgress[]) {
@@ -3042,8 +3035,7 @@ function buildLiveBriefing(
         (label) => outcomeKey(label) === outcomeKey(outcome.label)
       )
     );
-    const bandMatch = assessment?.status.match(/\b([0-5])(?:\b|_)/);
-    const band = bandMatch ? Number(bandMatch[1]) : null;
+    const band = demoSkillScore(assessment?.status);
     const nextBand = band === null
       ? null
       : Math.min(band + 1, SYSTEMS_SOCIETY_DEMO.assignment.rubricScale.maximum);
@@ -3090,17 +3082,33 @@ function buildLiveBriefing(
   const skillPriority = selectSkillPriority(outcomes, activeMilestone.outcomeIds);
   const skillFocus = skillPriority.focus ?? outcomes[0];
   const skillStrength = skillPriority.strongest ?? undefined;
+  const latestSubmission = snapshot.submissions[0];
+  const finalReviewReady = Boolean(
+    latestSubmission && latestSubmission.assessments.length === SYSTEMS_SOCIETY_DEMO.outcomes.length
+  );
   const skillEvidence = `${skillFocus.label}: ${skillFocus.interpretation}`;
   const criterionAction = criterionAsAction(activeMilestone.successIndicator);
   const learnerAction = `The next prompt will ask the student to ${criterionAction} without another example or model answer. The student should explain their choices, not just give a final answer.`;
   const instructorAction = `If a check-in is needed, ask the student to ${criterionAction}. Start with one question and add a hint only if they cannot begin.`;
   const trajectoryAvailable = learnerMessages.length >= 2 || snapshot.workVersions.length >= 2;
   const hasDraftRevision = snapshot.workVersions.length >= 2;
-  const attention = instructorAttentionForSnapshot(snapshot, activeMilestone, skillFocus);
+  const processAttention = instructorAttentionForSnapshot(snapshot, activeMilestone, skillFocus);
+  const attention = latestSubmission
+    ? {
+        level: "continue" as const,
+        label: finalReviewReady ? "Review the final skill evidence" : "Final version received",
+        summary: finalReviewReady
+          ? "The final version and proposed skill levels are ready for instructor review."
+          : "The final version is saved. Its proposed skill levels are still being prepared.",
+        threshold: "Check in with the student only if the submitted work or reflection raises a specific question that cannot be resolved from the evidence shown here.",
+      }
+    : processAttention;
   const latestStudentMessage = learnerMessages.at(-1);
   const latestActivityIsDraft = latestDraft && (!latestStudentMessage ||
     new Date(latestDraft.createdAt).getTime() > new Date(latestStudentMessage.createdAt).getTime());
-  const currentFocus = latestActivityIsDraft
+  const currentFocus = latestSubmission
+    ? "Final version shared"
+    : latestActivityIsDraft
     ? `${latestDraft.versionNumber > 1 ? "Revising" : "Reviewing"} shared draft ${latestDraft.versionNumber}`
     : latestStudentMessage?.workVersionId
       ? `Discussing shared draft ${snapshot.workVersions.find((version) => version.id === latestStudentMessage.workVersionId)?.versionNumber ?? ""}`.trim()
@@ -3117,8 +3125,10 @@ function buildLiveBriefing(
     selectedFocus: currentFocus,
     deliverable: model.deliverable.description,
     evidenceWindow: `${learnerMessages.length} student message${learnerMessages.length === 1 ? "" : "s"}${snapshot.workVersionCount ? ` and ${snapshot.workVersionCount} shared draft version${snapshot.workVersionCount === 1 ? "" : "s"}` : ""}`,
-    availableEvidence: snapshot.workVersionCount
-      ? "This summary uses the student-AI conversation and the draft sections the student shared here. It does not include a final submission or work completed elsewhere."
+    availableEvidence: latestSubmission
+      ? "This page uses the student-AI conversation and shared drafts to interpret the learning process. The final version is reviewed separately against the same skill rubric."
+      : snapshot.workVersionCount
+      ? "This summary uses the student-AI conversation and the draft sections the student shared here. No final version has been shared yet."
       : "This summary uses the student-AI conversation. It does not include drafts or work completed elsewhere unless the student shares them.",
     scopeValue: snapshot.integrity.complete
       ? `${evidenceAvailableCount} of ${SYSTEMS_SOCIETY_DEMO.outcomes.length} outcomes have relevant work`
@@ -3126,14 +3136,24 @@ function buildLiveBriefing(
     scopeDetail: snapshot.integrity.complete
       ? `${SYSTEMS_SOCIETY_DEMO.outcomes.length - evidenceAvailableCount} ${SYSTEMS_SOCIETY_DEMO.outcomes.length - evidenceAvailableCount === 1 ? "needs" : "need"} more evidence. This is not a grade for the full assignment.`
       : "The student conversation and evidence record do not match",
-    learnerStory: `${currentFocus}. ${skillEvidence} ${supportCondition}`,
+    learnerStory: latestSubmission
+      ? `${currentFocus}. The process evidence shows ${skillEvidence} ${finalReviewReady ? "The final version has also been reviewed against the same skills." : "The final-product skill review is still being prepared."}`
+      : `${currentFocus}. ${skillEvidence} ${supportCondition}`,
     attention,
     nextStep: {
-      title: attention.level === "check_in"
+      title: latestSubmission
+        ? finalReviewReady ? "Review the proposed skill levels" : "Review the submitted work"
+        : attention.level === "check_in"
           ? "Ask one focused question now"
           : "Let the student try the next step",
-      explanation: `${skillFocus.nextLevel} Then check what they can explain or do in their own words before offering another hint.`,
-      lookFor: skillFocus.nextLevel,
+      explanation: latestSubmission
+        ? finalReviewReady
+          ? "Check each proposed level against the quoted student evidence. Confirm, revise, or reject the AI suggestion before using it in feedback."
+          : "The student's final version and reflection are available now. The proposed skill levels will appear when the review finishes."
+        : `${skillFocus.nextLevel} Then check what they can explain or do in their own words before offering another hint.`,
+      lookFor: latestSubmission
+        ? "Look for alignment between the submitted work, the skill criteria, and the student's account of their decisions."
+        : skillFocus.nextLevel,
     },
     status: {
       progress: `Based on ${learnerMessages.length} student message${learnerMessages.length === 1 ? "" : "s"} and ${snapshot.workVersionCount} shared draft${snapshot.workVersionCount === 1 ? "" : "s"}.`,
@@ -3141,7 +3161,9 @@ function buildLiveBriefing(
       barrier: skillFocus.nextLevel,
       independence: supportCondition,
       suggestionUse: suggestionUseSummary(snapshot.messages),
-      priority: `Next, check whether the student can ${criterionAction}.`,
+      priority: latestSubmission
+        ? "Review the final version against the skill rubric before deciding whether the student needs feedback or another attempt."
+        : `Next, check whether the student can ${criterionAction}.`,
     },
     milestones,
     outcomes,
@@ -3152,7 +3174,7 @@ function buildLiveBriefing(
       available: trajectoryAvailable,
       source: hasDraftRevision ? "draft" : "conversation",
       change: hasDraftRevision
-        ? "The student shared more than one draft version. Compare the text to see what they changed after feedback; a later version alone does not establish improvement or independent ability."
+        ? `The student revised the work after feedback.${latestDraft?.revisionReason ? ` Their stated focus was: ${latestDraft.revisionReason}` : ""}${skillStrength ? ` The latest evidence shows stronger application of ${skillStrength.label}: ${skillStrength.interpretation}` : ""} This development occurred with support, so it does not by itself establish independent performance.`
         : trajectoryAvailable
         ? `The student's later responses are more developed than the first. Because the AI coach helped during the conversation, this does not yet show that the student can do the same work independently.`
         : "A second substantive student response is needed before change over time can be considered.",
@@ -3165,14 +3187,18 @@ function buildLiveBriefing(
       independence: supportCondition,
     },
     learnerAction: {
-      title: draftOnly ? "Revise the shared draft" : activeMilestone.title,
-      explanation: draftOnly
+      title: latestSubmission ? "Wait for instructor feedback or share an updated version" : draftOnly ? "Revise the shared draft" : activeMilestone.title,
+      explanation: latestSubmission
+        ? "The final version is saved. The student can continue revising and share a new version without replacing the earlier submission."
+        : draftOnly
         ? "Make one reasoned revision to the shared section and explain the choice."
         : learnerAction,
     },
     instructorAction: {
-      title: draftOnly ? "Check the student's next revision" : `Check ${activeMilestone.title.toLowerCase()}`,
-      explanation: draftOnly
+      title: latestSubmission ? "Review the final skill evidence" : draftOnly ? "Check the student's next revision" : `Check ${activeMilestone.title.toLowerCase()}`,
+      explanation: latestSubmission
+        ? "Compare the final version with the skill criteria and the student's process evidence. Confirm any consequential judgment yourself."
+        : draftOnly
         ? "Compare the student's next version with the shared draft and ask what they changed and why before offering another hint."
         : instructorAction,
     },
@@ -3181,11 +3207,13 @@ function buildLiveBriefing(
       : activeMilestone.successIndicator,
     evidenceSources: model.evidenceSources.map((source) => ({
       label: source.label,
-      description: source.id === "learner-work-product" && snapshot.workVersionCount > 0
-        ? "Draft sections the student shared here for feedback. No final assignment was submitted in this demo."
+      description: source.id === "learner-work-product" && latestSubmission
+        ? "Draft sections and the final version the student shared here."
+        : source.id === "learner-work-product" && snapshot.workVersionCount > 0
+        ? "Draft sections the student shared here for feedback. No final version has been shared yet."
         : source.description,
       available: source.id === "learner-work-product"
-        ? snapshot.workVersionCount > 0
+        ? snapshot.workVersionCount > 0 || Boolean(latestSubmission)
         : source.availableInDemo,
     })),
     limitations: snapshot.limitations,
@@ -3300,6 +3328,23 @@ function OutcomeEvidenceCard({ outcome }: { outcome: InstructorOutcomeBrief }) {
   );
 }
 
+function SkillRubricGuide() {
+  return (
+    <details className="mt-5 rounded-2xl border border-black/8 bg-[#faf9f6] p-4">
+      <summary className="cursor-pointer text-xs font-bold text-[#155f64]">How the 0-4 skill scale works</summary>
+      <p className="mt-3 max-w-3xl text-xs leading-5 text-[#626d68]">Each score describes how well the student applied one skill in the evidence being reviewed. “Not enough evidence yet” is kept separate from the scale and is not treated as a low score.</p>
+      <ol className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        {DEMO_SKILL_RUBRIC.map((level) => (
+          <li key={level.score} className="rounded-xl bg-white p-3 text-xs leading-5 ring-1 ring-black/6">
+            <p className="font-bold"><span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded bg-[#155f64] text-[10px] text-white">{level.score}</span>{level.label}</p>
+            <p className="mt-2 text-[#66665f]">{level.description}</p>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 function InstructorAssessmentAndActions({ studentSessionId, submissions, processAssessments, outcomeHistory, instructorCheckIns, canDecide, onRefresh }: {
   studentSessionId: string;
   submissions: EvidenceSnapshot["submissions"];
@@ -3311,7 +3356,7 @@ function InstructorAssessmentAndActions({ studentSessionId, submissions, process
 }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [decisionNote, setDecisionNote] = useState("");
-  const [revisedStatus, setRevisedStatus] = useState("3_approaching");
+  const [revisedStatus, setRevisedStatus] = useState("3_proficient");
   const [error, setError] = useState<string | null>(null);
   const latest = submissions[0];
   const historicalChanges = new Set(outcomeHistory.map((item) => item.learningOutcome)).size < outcomeHistory.length;
@@ -3337,29 +3382,31 @@ function InstructorAssessmentAndActions({ studentSessionId, submissions, process
 
   return (
     <section className="rounded-[26px] bg-white p-6 ring-1 ring-black/6 sm:p-8">
-      <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#155f64]">Learning process and final work</p>
-      <h2 className="mt-2 font-serif text-3xl tracking-[-0.025em]">Two different views of the student&apos;s skills</h2>
-      <p className="mt-3 max-w-3xl text-sm leading-6 text-[#66665f]">Conversation, choices, and revisions show how the student worked with support. A final version shows what the finished work contains. One does not automatically determine the other.</p>
+      <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#155f64]">Skills in the learning process and final work</p>
+      <h2 className="mt-2 font-serif text-3xl tracking-[-0.025em]">How the student is applying the skills</h2>
+      <p className="mt-3 max-w-3xl text-sm leading-6 text-[#66665f]">Use both views. The learning process shows how the student reasoned, revised, and used support. The final version shows what the submitted work demonstrates. A strong product does not, by itself, prove independent performance.</p>
+      <SkillRubricGuide />
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl bg-[#f4f7f5] p-5">
-          <h3 className="text-sm font-bold">While the student worked</h3>
-          <p className="mt-2 text-xs leading-5 text-[#626d68]">Provisional interpretations from the conversation and drafts, not a grade.</p>
+          <h3 className="text-sm font-bold">Learning process</h3>
+          <p className="mt-2 text-xs leading-5 text-[#626d68]">What the student showed in conversation, drafts, revisions, and less-supported attempts.</p>
           <ul className="mt-4 space-y-2 text-xs leading-5">
             {processAssessments.map((assessment) => <li key={assessment.learningOutcome} className="flex justify-between gap-3 border-t border-black/7 pt-2"><SkillText>{assessment.learningOutcome}</SkillText><span>{displayOutcomeStatus(assessment.status)}</span></li>)}
           </ul>
           {historicalChanges ? <details className="mt-4 text-xs"><summary className="cursor-pointer font-bold text-[#155f64]">See earlier skill interpretations</summary><ul className="mt-2 space-y-1">{outcomeHistory.map((item, index) => <li key={`${item.learningOutcome}-${item.createdAt}-${index}`}><SkillText>{item.learningOutcome}</SkillText>: {displayOutcomeStatus(item.status)} · {new Date(item.createdAt).toLocaleString()}</li>)}</ul></details> : null}
         </div>
         <div className="rounded-2xl bg-[#f5f3ee] p-5">
-          <h3 className="text-sm font-bold">Final version</h3>
+          <h3 className="text-sm font-bold">Submitted work</h3>
           {latest ? <>
-            <p className="mt-2 text-xs leading-5 text-[#626d68]">Version {latest.versionNumber} shared {new Date(latest.submittedAt).toLocaleString()}. {latest.assessments.length ? "AI has proposed skill-by-skill judgments for instructor review." : "Skill review is pending."}</p>
-            <p className="mt-3 text-xs leading-5"><strong>Student&apos;s account of the work:</strong> {latest.reflection}</p>
+            <p className="mt-2 text-xs leading-5 text-[#626d68]">Final version {latest.versionNumber} shared {new Date(latest.submittedAt).toLocaleString()}.</p>
+            {latest.assessments.length ? <ul className="mt-4 space-y-2 text-xs leading-5">{latest.assessments.map((assessment) => <li key={assessment.id} className="flex justify-between gap-3 border-t border-black/7 pt-2"><SkillText>{assessment.learningOutcome}</SkillText><span>{displayOutcomeStatus(assessment.proposedStatus)}</span></li>)}</ul> : <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">The final version is available, but its skill-by-skill review is still being prepared. Refresh the evidence to try again.</p>}
+            <p className="mt-4 text-xs leading-5"><strong>Student&apos;s reflection:</strong> {latest.reflection}</p>
             <details className="mt-4 text-xs"><summary className="cursor-pointer font-bold text-[#155f64]">Read the submitted version</summary><p className="mt-3 max-h-80 overflow-y-auto whitespace-pre-wrap leading-6">{latest.content}</p></details>
-          </> : <p className="mt-2 text-xs leading-5 text-[#626d68]">No final version has been shared. Do not infer a product score from drafts or chat.</p>}
+          </> : <p className="mt-2 text-xs leading-5 text-[#626d68]">No final version has been shared. Process evidence should not be presented as a score for the finished assignment.</p>}
         </div>
       </div>
-      {latest?.assessments.length ? <details className="mt-5 rounded-2xl border border-black/8 p-5"><summary className="cursor-pointer text-sm font-bold text-[#155f64]">Review proposed final-product skill levels ({latest.assessments.length})</summary>
-        <p className="mt-3 text-xs leading-5 text-[#626d68]">These are AI proposals tied to the submitted text. They remain unapproved until an instructor checks the evidence. No automatic overall grade is calculated.</p>
+      {latest?.assessments.length ? <details className="mt-5 rounded-2xl border border-black/8 p-5"><summary className="cursor-pointer text-sm font-bold text-[#155f64]">Review the evidence for each final-work score</summary>
+        <p className="mt-3 text-xs leading-5 text-[#626d68]">Each proposed score is tied to the submitted text. Check the explanation and quoted evidence before confirming or changing it. The system does not calculate an overall grade.</p>
         <div className="mt-4 space-y-3">{latest.assessments.map((assessment) => <article key={assessment.id} className="rounded-xl bg-[#f8f7f3] p-4 text-xs leading-5">
           <div className="flex flex-wrap justify-between gap-2"><strong><SkillText>{assessment.learningOutcome}</SkillText></strong><span>{displayOutcomeStatus(assessment.proposedStatus)} · {assessment.decision === "pending" ? "Needs instructor review" : assessment.decision === "approved" ? "Approved by instructor" : assessment.decision === "revised" ? `Instructor revised to ${displayOutcomeStatus(assessment.decidedStatus)}` : "Rejected by instructor"}</span></div>
           <p className="mt-2">{assessment.rationale}</p>
@@ -3368,14 +3415,14 @@ function InstructorAssessmentAndActions({ studentSessionId, submissions, process
           {assessment.decisionNote ? <p className="mt-2"><strong>Instructor note:</strong> {assessment.decisionNote}</p> : null}
           {canDecide ? <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-black/8 pt-3">
             <button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "final_skill", assessmentId: assessment.id, decision: "approved", note: decisionNote }, assessment.id)} className="rounded-full bg-[#155f64] px-3 py-2 font-bold text-white disabled:opacity-40">Approve</button>
-            <select aria-label={`Revised level for ${assessment.learningOutcome}`} value={revisedStatus} onChange={(event) => setRevisedStatus(event.target.value)} className="rounded-lg border border-black/15 bg-white p-2">{["not_evidenced", "0_no_submission", "1_beginning", "2_developing", "3_approaching", "4_proficient", "5_advanced"].map((status) => <option key={status} value={status}>{displayOutcomeStatus(status)}</option>)}</select>
+            <select aria-label={`Revised level for ${assessment.learningOutcome}`} value={revisedStatus} onChange={(event) => setRevisedStatus(event.target.value)} className="rounded-lg border border-black/15 bg-white p-2">{DEMO_CANONICAL_SKILL_STATUSES.map((status) => <option key={status} value={status}>{displayOutcomeStatus(status)}</option>)}</select>
             <button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "final_skill", assessmentId: assessment.id, decision: "revised", decidedStatus: revisedStatus, note: decisionNote }, assessment.id)} className="rounded-full border border-[#155f64]/30 px-3 py-2 font-bold text-[#155f64] disabled:opacity-40">Revise level</button>
             <button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "final_skill", assessmentId: assessment.id, decision: "rejected", note: decisionNote }, assessment.id)} className="px-2 py-2 font-bold text-[#685c50] disabled:opacity-40">Reject</button>
           </div> : null}
         </article>)}</div>
         {canDecide ? <label className="mt-4 block text-xs font-bold">Note for your decision (optional)<input value={decisionNote} onChange={(event) => setDecisionNote(event.target.value)} maxLength={1200} className="mt-2 w-full rounded-lg border border-black/15 p-2 font-normal" /></label> : null}
       </details> : null}
-      {canDecide ? <div className="mt-5 rounded-2xl bg-[#edf6f4] p-5 text-xs leading-5"><h3 className="font-bold">Keep track of your check-in decision</h3><p className="mt-1 text-[#5a6964]">Use the suggested next step above as a prompt for your own judgment.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "check_in", studentSessionId, action: "planned", note: decisionNote }, "checkin")} className="rounded-full bg-[#155f64] px-3 py-2 font-bold text-white">Plan a check-in</button><button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "check_in", studentSessionId, action: "completed", note: decisionNote }, "checkin")} className="rounded-full border border-[#155f64]/30 px-3 py-2 font-bold text-[#155f64]">Mark completed</button><button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "check_in", studentSessionId, action: "not_needed", note: decisionNote }, "checkin")} className="px-2 py-2 font-bold text-[#155f64]">No check-in now</button></div>{instructorCheckIns[0] ? <p className="mt-3 text-[#5a6964]">Last decision: {instructorCheckIns[0].action.replaceAll("_", " ")} · {new Date(instructorCheckIns[0].createdAt).toLocaleString()}</p> : null}</div> : null}
+      {canDecide ? <div className="mt-5 rounded-2xl bg-[#edf6f4] p-5 text-xs leading-5"><h3 className="font-bold">Does this student need a check-in?</h3><p className="mt-1 text-[#5a6964]">Use the evidence and suggested next step above, then record your judgment.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "check_in", studentSessionId, action: "planned", note: decisionNote }, "checkin")} className="rounded-full bg-[#155f64] px-3 py-2 font-bold text-white">Plan a check-in</button><button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "check_in", studentSessionId, action: "completed", note: decisionNote }, "checkin")} className="rounded-full border border-[#155f64]/30 px-3 py-2 font-bold text-[#155f64]">Mark check-in complete</button><button type="button" disabled={Boolean(busyId)} onClick={() => void decide({ kind: "check_in", studentSessionId, action: "not_needed", note: decisionNote }, "checkin")} className="px-2 py-2 font-bold text-[#155f64]">No check-in needed</button></div>{instructorCheckIns[0] ? <p className="mt-3 text-[#5a6964]">Last decision: {instructorCheckIns[0].action.replaceAll("_", " ")} · {new Date(instructorCheckIns[0].createdAt).toLocaleString()}</p> : null}</div> : null}
       {error ? <p role="alert" className="mt-4 text-xs text-amber-800">{error}</p> : null}
     </section>
   );
@@ -3495,40 +3542,6 @@ function InstructorBriefingView({
         </p>
       </section>
 
-      {studentSessionId ? (
-        <InstructorAssessmentAndActions
-          studentSessionId={studentSessionId}
-          submissions={submissions}
-          processAssessments={processAssessments}
-          outcomeHistory={outcomeHistory}
-          instructorCheckIns={instructorCheckIns}
-          canDecide={returnToWorkspace}
-          onRefresh={onRefresh}
-        />
-      ) : null}
-
-      {workVersionCount > 0 ? (
-        <details className="rounded-[24px] bg-white p-6 ring-1 ring-black/6 sm:p-8">
-          <summary className="cursor-pointer text-sm font-bold text-[#155f64]">See the student&apos;s shared work ({workVersionCount} draft version{workVersionCount === 1 ? "" : "s"})</summary>
-          <p className="mt-4 text-xs leading-5 text-[#66665f]">These are sections the student chose to share for feedback, not a submitted assignment. The AI comments below are separate from the student&apos;s work.</p>
-          <div className="mt-5 space-y-4">
-            {workVersions.map((version) => (
-              <article key={version.id} className="rounded-2xl bg-[#f5f3ee] p-5 ring-1 ring-black/5">
-                <h3 className="text-sm font-bold">Draft {version.versionNumber}{version === workVersions[0] ? " - latest" : ""}</h3>
-                {version.focusQuestion ? <p className="mt-2 text-xs text-[#616660]"><strong>Student&apos;s question:</strong> {version.focusQuestion}</p> : null}
-                <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#3f4743]">{version.content}</p>
-                {version.feedbackStrength ? (
-                  <details className="mt-4 border-t border-black/8 pt-3">
-                    <summary className="cursor-pointer text-xs font-bold text-[#155f64]">AI feedback on this version</summary>
-                    <p className="mt-2 text-xs leading-5 text-[#606860]">{version.feedbackStrength} {version.feedbackGap} {version.feedbackNextMove}</p>
-                  </details>
-                ) : null}
-              </article>
-            ))}
-          </div>
-        </details>
-      ) : null}
-
       {briefing.integrity && !briefing.integrity.complete ? (
         <section className="rounded-[22px] border border-amber-300 bg-amber-50 p-6 text-amber-950">
           <p className="text-xs font-bold uppercase tracking-[0.11em]">Summary not ready</p>
@@ -3551,7 +3564,7 @@ function InstructorBriefingView({
           <BriefingInsight label="What they have shown" text={briefing.skillStrength ? `${briefing.skillStrength.label}: ${briefing.skillStrength.interpretation}` : briefing.skillFocus?.status === "Not enough evidence yet" ? "The student has begun, but there is not yet enough relevant work to judge skill application." : briefing.status.understanding} tone="teal" />
           <BriefingInsight label="What still needs checking" text={briefing.skillFocus ? `${briefing.skillFocus.label}: ${briefing.skillFocus.nextLevel}` : briefing.status.independence} tone="gold" />
         </div>
-        <p className="mt-5 rounded-2xl bg-[#edf6f4] px-5 py-4 text-sm leading-6 text-[#344641]"><strong>For the instructor:</strong> <SkillText>{briefing.nextStep.explanation}</SkillText> {briefing.attention.level === "check_in" ? "A check-in may help now." : "You can let the student attempt this first; check in if the difficulty persists."}</p>
+        <p className="mt-5 rounded-2xl bg-[#edf6f4] px-5 py-4 text-sm leading-6 text-[#344641]"><strong>For the instructor:</strong> <SkillText>{briefing.nextStep.explanation}</SkillText> {submissions.length ? "Use your judgment before turning this into feedback or a score." : briefing.attention.level === "check_in" ? "A check-in may help now." : "Let the student attempt this first; check in if the difficulty persists."}</p>
         <details className="mt-4 rounded-2xl bg-[#f5f3ee] p-5 ring-1 ring-black/5">
           <summary className="cursor-pointer text-xs font-bold text-[#155f64]">How much support did the student use?</summary>
           <p className="mt-3 text-sm leading-6 text-[#50514c]"><SkillText>{briefing.status.independence}</SkillText></p>
@@ -3568,19 +3581,53 @@ function InstructorBriefingView({
         </details>
       </section>
 
+      {studentSessionId ? (
+        <InstructorAssessmentAndActions
+          studentSessionId={studentSessionId}
+          submissions={submissions}
+          processAssessments={processAssessments}
+          outcomeHistory={outcomeHistory}
+          instructorCheckIns={instructorCheckIns}
+          canDecide={returnToWorkspace}
+          onRefresh={onRefresh}
+        />
+      ) : null}
+
+      {workVersionCount > 0 ? (
+        <details className="rounded-[24px] bg-white p-6 ring-1 ring-black/6 sm:p-8">
+          <summary className="cursor-pointer text-sm font-bold text-[#155f64]">See the student&apos;s shared drafts ({workVersionCount})</summary>
+          <p className="mt-4 text-xs leading-5 text-[#66665f]">These are sections the student shared for feedback while working. They are separate from the final version.</p>
+          <div className="mt-5 space-y-4">
+            {workVersions.map((version) => (
+              <article key={version.id} className="rounded-2xl bg-[#f5f3ee] p-5 ring-1 ring-black/5">
+                <h3 className="text-sm font-bold">Draft {version.versionNumber}{version === workVersions[0] ? " - latest" : ""}</h3>
+                {version.revisionReason ? <p className="mt-2 text-xs text-[#616660]"><strong>What the student changed or wanted to test:</strong> {version.revisionReason}</p> : version.focusQuestion ? <p className="mt-2 text-xs text-[#616660]"><strong>Student&apos;s question:</strong> {version.focusQuestion}</p> : null}
+                <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#3f4743]">{version.content}</p>
+                {version.feedbackStrength ? (
+                  <details className="mt-4 border-t border-black/8 pt-3">
+                    <summary className="cursor-pointer text-xs font-bold text-[#155f64]">Feedback the student received</summary>
+                    <p className="mt-2 text-xs leading-5 text-[#606860]">{version.feedbackStrength} {version.feedbackGap} {version.feedbackNextMove}</p>
+                  </details>
+                ) : null}
+              </article>
+            ))}
+          </div>
+        </details>
+      ) : null}
+
       <details className="rounded-[26px] bg-white p-6 shadow-[0_22px_65px_rgba(40,42,36,0.07)] ring-1 ring-black/6 sm:p-8">
         <summary className="cursor-pointer list-none">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#155f64]">
-              Assignment progress
+              Assignment stages
             </p>
             <h2 className="mt-2 font-serif text-3xl tracking-[-0.025em]">
-              Progress through the assignment
+              What the student has worked on
             </h2>
           </div>
           <p className="max-w-sm text-xs leading-5 text-[#777770]">
-            These conversation checkpoints show what was covered in chat. Shared drafts are considered in the skill review below, not marked complete here.
+            These stages show where relevant evidence is available. They are not a completion checklist: a later stage may contain evidence while an earlier one still needs attention.
           </p>
         </div>
         </summary>
@@ -3635,15 +3682,14 @@ function InstructorBriefingView({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.11em] text-[#155f64]">
-              Assessed skills
+              Process evidence
             </p>
             <h2 className="mt-2 font-serif text-3xl tracking-[-0.025em]">
-              How the student is applying the skills
+              Evidence behind the process scores
             </h2>
           </div>
           <p className="max-w-sm text-xs leading-5 text-[#777770]">
-            Ratings are provisional and based only on the student&apos;s own contributions.
-            Work produced with coaching may not show independent performance.
+            Open a skill to see the student work, support conditions, limits, and what to look for next.
           </p>
         </div>
         </summary>
@@ -3997,7 +4043,7 @@ function InstructorView({
           </div>
           <div className="flex-none rounded-2xl bg-white/8 p-5 text-right ring-1 ring-white/10">
             <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-white/45">Provisional rubric match</p>
-            <p className="mt-2 font-serif text-5xl">{band}<span className="text-xl text-white/40">/5</span></p>
+            <p className="mt-2 font-serif text-5xl">{band}<span className="text-xl text-white/40">/4</span></p>
             <p className="mt-2 inline-flex rounded-md bg-[#edf4ff] px-2 py-1 text-xs"><SkillText>#SystemAnalysis</SkillText></p>
           </div>
         </div>
@@ -4136,10 +4182,6 @@ function InstructorLoading({
       </section>
     </div>
   );
-}
-
-function humanizeStatus(value: string) {
-  return value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
 }
 
 function EvidenceSummary({ label, text, tone }: { label: string; text: string; tone: "teal" | "gold" | "grey" }) {

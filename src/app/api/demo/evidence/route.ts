@@ -10,6 +10,7 @@ import {
 } from "@/lib/demo/instructor-snapshot-generator";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate-limit";
 import { summarizeModelUsage } from "@/lib/model-usage";
+import { ensureFinalProductReview } from "@/lib/demo/final-product-review";
 import {
   deriveInstructorAnalysisState,
   parseReportStats,
@@ -97,6 +98,26 @@ export async function POST(request: Request) {
         console.error("Failed to generate demo instructor report:", error);
         reportError =
           "The conversation is available, but the learning outcome review could not be completed.";
+      }
+    }
+
+    // A final-product review is separate from the process snapshot, but an
+    // instructor refresh should repair a pending review without asking the
+    // student to operate an internal assessment workflow.
+    const latestSubmission = await prisma.studentSubmission.findFirst({
+      where: { studentSessionId: payload.studentSessionId },
+      orderBy: { versionNumber: "desc" },
+      include: { assessments: { select: { id: true } } },
+    });
+    if (
+      latestSubmission &&
+      latestSubmission.assessments.length < DEMO_SNAPSHOT_OUTCOMES.length &&
+      process.env.ANTHROPIC_API_KEY?.trim()
+    ) {
+      try {
+        await ensureFinalProductReview(latestSubmission);
+      } catch (error) {
+        console.error("Pending final-product review could not be completed:", error);
       }
     }
 

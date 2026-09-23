@@ -122,19 +122,19 @@ Additional requirements
 `;
 
 const LEARNING_OUTCOMES_AND_RUBRICS = `
-Assessed learning outcomes and 0-5 criteria
+Assessed learning outcomes and 0-4 criteria
 
 #EvidenceBased - Identify and appropriately structure the information needed to support an argument effectively.
-0: No usable submission. 1: Does not identify or use evidence effectively. 2: Developing understanding with major gaps. 3: Evidence is only somewhat accurate, confusingly presented, or weakly evaluated. 4: Appropriate evidence is used clearly and evaluated effectively where relevant. 5: The identification and use of evidence are explained or justified, and evaluations are themselves justified.
+0: No usable submission. 1: Does not yet apply the skill accurately. 2: Applies parts of the skill, but important gaps remain. 3: Applies the skill accurately and effectively to the relevant problem. 4: Applies the skill accurately and effectively, and analyzes, explains, or justifies the application in a way suited to the context.
 
 #SystemAnalysis - Analyze and apply decompositions of systems into constituent parts at multiple levels of analysis.
-0: No usable submission. 1: The system is not deconstructed accurately or appropriate levels are not distinguished. 2: Developing understanding with major gaps. 3: The decomposition is only partly effective or misses relevant levels or the explanatory challenge. 4: Plausible parts and appropriate levels are used, the decomposition's usefulness is described, and significant multilevel interactions are identified where relevant. 5: The decomposition is justified against a clear explanatory challenge, relevant levels and interactions are explained, and alternative decompositions are compared where useful.
+0: No usable submission. 1: Does not yet apply the skill accurately. 2: Applies parts of the skill, but important gaps remain. 3: Applies the skill accurately and effectively to the relevant problem. 4: Applies the skill accurately and effectively, and analyzes, explains, or justifies the application in a way suited to the context.
 
 #EmergentProperties - Identify emergent properties of complex systems and discern their causes.
-0: No usable submission. 1: The concept is not applied accurately. 2: Developing understanding with major gaps. 3: Emergence is misdescribed or its proposed causes are weak. 4: An emergent property and plausible causes are accurately identified and its significance is addressed where relevant. 5: The classification and causal explanation are justified, significance is explained, and plausible conditions or predictions are developed where relevant.
+0: No usable submission. 1: Does not yet apply the skill accurately. 2: Applies parts of the skill, but important gaps remain. 3: Applies the skill accurately and effectively to the relevant problem. 4: Applies the skill accurately and effectively, and analyzes, explains, or justifies the application in a way suited to the context.
 
 #Professionalism - Ensure that communication follows established guidelines and uses a careful editing process.
-0: No usable submission. 1: Professional expectations for tone, attribution, formatting, guidelines, or proofreading are not met. 2: Developing understanding with major gaps. 3: Some expectations are met but notable problems remain. 4: Communication is professional, sources are attributed, conventions are followed, and the work is proofread. 5: Nuanced conventions are applied appropriately for the audience, context, and discipline.
+0: No usable submission. 1: Does not yet apply the skill accurately. 2: Applies parts of the skill, but important gaps remain. 3: Applies the skill accurately and effectively to the relevant problem. 4: Applies the skill accurately and effectively, and analyzes, explains, or justifies the application in a way suited to the context.
 
 Additional required skill: #Audience - Explain the system for a reader with little prior knowledge and use learning-outcome footnotes to draw attention to the strongest applications.
 `;
@@ -338,8 +338,8 @@ export async function POST(request: Request) {
         await prisma.lOAssessment.createMany({ data: [1, 2].map(() => ({ studentSessionId: studentSession.id, learningOutcome: "#SystemAnalysis", status: "2_developing", confidence: "medium", evidenceSummary: "The student named levels but could not explain a causal connection after two opportunities." })) });
       } else if (cohortFixture === "cohort-advancing") {
         await prisma.lOAssessment.createMany({ data: [
-          { learningOutcome: "#SystemAnalysis", status: "4_proficient", confidence: "medium", evidenceSummary: "The student linked choices and constraints across levels." },
-          { learningOutcome: "#EmergentProperties", status: "3_approaching", confidence: "medium", evidenceSummary: "The student described a plausible feedback loop." },
+          { learningOutcome: "#SystemAnalysis", status: "3_proficient", confidence: "medium", evidenceSummary: "The student linked choices and constraints across levels." },
+          { learningOutcome: "#EmergentProperties", status: "2_developing", confidence: "medium", evidenceSummary: "The student described a plausible feedback loop." },
           { learningOutcome: "#EvidenceBased", status: "not_evidenced", confidence: "low", evidenceSummary: "The student has not yet gathered a source." },
           { learningOutcome: "#Professionalism", status: "not_evidenced", confidence: "low", evidenceSummary: "The student has not yet shared a full paper." },
         ].map((item) => ({ studentSessionId: studentSession.id, ...item })) });
