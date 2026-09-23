@@ -2327,7 +2327,7 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
   const [content, setContent] = useState("");
   const [reflection, setReflection] = useState("");
   const [restoredSessionId, setRestoredSessionId] = useState<string | null>(null);
-  const [submissions, setSubmissions] = useState<Array<{ id: string; versionNumber: number; submittedAt: string; reflection: string }>>([]);
+  const [submissions, setSubmissions] = useState<Array<{ id: string; versionNumber: number; submittedAt: string; content?: string; reflection: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -2361,7 +2361,14 @@ function FinalSubmissionView({ ready, studentSessionId, capabilityToken, suggest
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "list", studentSessionId, capabilityToken }),
     }).then((response) => response.json()).then((data) => {
-      if (active && Array.isArray(data.submissions)) setSubmissions(data.submissions);
+      if (active && Array.isArray(data.submissions)) {
+        setSubmissions(data.submissions);
+        const latest = data.submissions[0] as { content?: string; reflection?: string } | undefined;
+        if (latest) {
+          setContent((current) => current.trim() ? current : latest.content ?? "");
+          setReflection((current) => current.trim() ? current : latest.reflection ?? "");
+        }
+      }
     }).catch(() => { if (active) setError("Saved submissions could not be loaded."); });
     return () => { active = false; };
   }, [ready, studentSessionId, capabilityToken]);

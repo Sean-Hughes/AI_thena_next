@@ -46,6 +46,7 @@ test("the student workspace presents two clearly described ways to use the same 
   assert.match(component, /Share updated version/);
   assert.match(component, /Your instructor can now see this version and your reflection/);
   assert.doesNotMatch(component, /Retry the skill review|skill review is still pending|needs another attempt/);
+  assert.match(component, /latest\.content/);
 });
 
 test("the initial attempt is recognised as a list of levels with limited justification", () => {

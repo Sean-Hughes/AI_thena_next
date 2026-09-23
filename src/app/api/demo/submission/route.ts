@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       const submissions = await prisma.studentSubmission.findMany({
         where: { studentSessionId: student.id },
         orderBy: { versionNumber: "desc" },
-        select: { id: true, versionNumber: true, submittedAt: true, reflection: true },
+        select: { id: true, versionNumber: true, submittedAt: true, content: true, reflection: true },
       });
       return NextResponse.json({ submissions }, { headers: { "Cache-Control": "no-store" } });
     }
