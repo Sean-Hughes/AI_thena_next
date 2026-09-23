@@ -1,4 +1,17 @@
-# AI_thena
+# AI_thena Next — separate prototype copy
+
+This is an isolated copy of the existing AI_thena application. The original
+`../AI_thena` directory, its GitHub repository, and its Vercel deployment are
+not changed by work in this directory. The copy has no Git remote, no Vercel
+project link, and uses its own local database (`next.db`). **Do not point this
+copy at the original production database.** See [NEXT_PROTOTYPE.md](./NEXT_PROTOTYPE.md)
+for how to run, compare, and deploy it separately.
+
+The detailed application documentation below describes the inherited base app.
+Some production configuration examples below refer to the original app; use
+the isolated variables in `NEXT_PROTOTYPE.md` for this copy.
+
+# Inherited AI_thena documentation
 
 AI_thena helps instructors turn reading-based learner dialogue into usable formative evidence and practical teaching next steps.
 
@@ -11,8 +24,10 @@ The current application covers the roadmap through Phase 8.5: instructor setup, 
 For a no-login, preconfigured illustration of assignment coaching and formative
 evidence, open `/demo`. Each interactive run provisions an isolated AI_thena
 session and uses the real model, source-grounding, assessment-protection,
-adaptive-support, diagnostic, summary, and teaching-brief paths. The separate
-pre-recorded example remains available for a predictable meeting walkthrough.
+adaptive-support, diagnostic, summary, and teaching-brief paths. Colleagues
+start with a fresh run. A separate owner workspace at `/demo/workspace` can
+find saved runs, resume or explicitly take over a run, and create a prepared instructor example
+without putting those controls in the colleague experience.
 The live learner may begin with the instructions, foundational concepts and
 skills, system selection, or their own work; no system is predetermined.
 If no model key is configured, the demo reports that limitation explicitly
@@ -191,6 +206,8 @@ TURSO_AUTH_TOKEN=your_turso_auth_token
 # During the first authenticated deployment, assign any pre-existing sessions
 # to a known Clerk user. Remove this after verifying the assignment.
 LEGACY_SESSION_OWNER_CLERK_USER_ID=user_your_clerk_user_id
+# Required only for the separate owner demo workspace. Use a unique, long passcode.
+DEMO_WORKSPACE_PASSCODE=replace_with_a_long_random_demo_owner_passcode
 ```
 
 Optional model overrides:

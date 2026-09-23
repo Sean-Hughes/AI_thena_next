@@ -1,10 +1,10 @@
 import { after, NextResponse } from "next/server";
 import { ensureDatabaseReady, prisma } from "@/lib/db";
 import { getAnthropic } from "@/lib/anthropic";
-import { MODEL_PRIMARY } from "@/lib/models";
+import { MODEL_PRIMARY, selectTutorModel } from "@/lib/models";
 import {
   buildContextInstruction,
-  buildSystemPrompt,
+  buildSystemPromptSections,
   parsePrerequisiteMap,
   type SoftRevisitItem,
 } from "@/lib/system-prompt";
@@ -12,6 +12,7 @@ import {
   containsConfidencePrompt,
   computeNextAttemptState,
   extractConfidenceRating,
+  isSubstantiveResponse,
   parseTags,
 } from "@/lib/attempt-tracker";
 import {
@@ -19,14 +20,15 @@ import {
   evaluateMastery,
 } from "@/lib/mastery";
 import { runDiagnostic } from "@/lib/diagnostic";
+import { shouldRunDiagnostic } from "@/lib/diagnostic-policy";
 import { ensureNormalizedEvidenceDefinitions } from "@/lib/evidence-definitions";
 import { matchesLearnerCapability } from "@/lib/learner-capability";
 import {
   buildLearnerResponseSupportInstruction,
   countHelpRequests,
+  isHelpRequest,
 } from "@/lib/learner-experience";
 import {
-  buildUnsupportedSourceResponse,
   GROUNDING_VERSIONS,
   parseKnowledgeScope,
   parseSourceIds,
@@ -35,6 +37,12 @@ import {
   sourceSetVersion,
   validateSourceIds,
 } from "@/lib/source-grounding";
+import { LearnerVisibleStream } from "@/lib/learner-visible-stream";
+import {
+  estimateAnthropicCostUsd,
+  recordModelUsage,
+  type TokenUsage,
+} from "@/lib/model-usage";
 import {
   assessProtectedRequest,
   buildProtectedCoachingResponse,
@@ -43,6 +51,11 @@ import {
   checkRateLimit,
   rateLimitExceededResponse,
 } from "@/lib/rate-limit";
+import {
+  buildAssignmentOrientationResponse,
+  isAssignmentReferenceRequest,
+} from "@/lib/demo/assignment-orientation";
+import { buildWorkDiscussionContext } from "@/lib/demo/student-work";
 
 export const maxDuration = 60;
 const VALID_CHECKPOINT_STATUSES = [
@@ -51,6 +64,7 @@ const VALID_CHECKPOINT_STATUSES = [
   "evidence_insufficient",
   "deferred",
 ] as const;
+const METADATA_ONLY_RETRY_INSTRUCTION = `Your previous completion contained private metadata but no learner-facing response. Produce the complete learner-facing coaching response now. Write the explanation or feedback first, end with exactly one useful question, and only then append the required private tags. Do not mention this retry or the metadata.`;
 
 function hasCycle(mapValue: { concepts: Array<{ id: string; prerequisites: string[] }> }): boolean {
   const visiting = new Set<string>();
@@ -80,6 +94,9 @@ export async function POST(req: Request) {
     const payload = (await req.json()) as {
       studentSessionId?: string;
       capabilityToken?: string;
+      supportPreference?: "more" | "less";
+      controlAction?: "more_support";
+      workVersionId?: string;
       messages?: Array<{ role: "user" | "assistant"; content: string }>;
     };
 
@@ -100,7 +117,15 @@ export async function POST(req: Request) {
 
     const studentSessionId = payload.studentSessionId;
     const incomingMessages = payload.messages;
-    const lastUserMessage = incomingMessages[incomingMessages.length - 1];
+    const isControlTurn = payload.controlAction === "more_support";
+    const lastConversationMessage = incomingMessages[incomingMessages.length - 1];
+    const lastUserMessage = isControlTurn
+      ? {
+          role: "user" as const,
+          content:
+            "The learner selected the interface control for one additional rung of support on the question you just asked. Provide that smaller scaffold now without completing the assignment.",
+        }
+      : lastConversationMessage;
     if (!lastUserMessage || lastUserMessage.role !== "user") {
       return NextResponse.json(
         { error: "Missing user message", code: "INVALID_REQUEST" },
@@ -139,6 +164,26 @@ export async function POST(req: Request) {
       );
     }
 
+    const isColleagueDemo = studentSession.session.name.startsWith(
+      "AI_thena colleague demo"
+    );
+    const discussionVersion = payload.workVersionId && !isControlTurn && isColleagueDemo &&
+      payload.workVersionId.length <= 100
+      ? await prisma.studentWorkVersion.findFirst({
+          where: {
+            id: payload.workVersionId,
+            studentSessionId,
+            reviewedAt: { not: null },
+          },
+        })
+      : null;
+    if (payload.workVersionId && !discussionVersion) {
+      return NextResponse.json(
+        { error: "That reviewed work version is not available in this session.", code: "INVALID_WORK_CONTEXT" },
+        { status: 400 }
+      );
+    }
+
     if (studentSession.session.closesAt && new Date(studentSession.session.closesAt) < new Date()) {
       return NextResponse.json(
         { error: "Session closed", code: "SESSION_CLOSED" },
@@ -166,7 +211,7 @@ export async function POST(req: Request) {
       }),
     ]);
 
-    const exchangeCount = Math.floor(dbMessages.length / 2);
+    const exchangeCount = dbMessages.filter((message) => message.role === "user").length;
     if (exchangeCount >= studentSession.session.maxExchanges) {
       return NextResponse.json(
         { error: "Exchange limit reached", code: "EXCHANGE_LIMIT" },
@@ -190,7 +235,11 @@ export async function POST(req: Request) {
     const lastAssistantMessage = [...dbMessages].reverse().find((message) => message.role === "assistant");
     const previousQuestionType = lastAssistantMessage?.questionType ?? null;
     const confidencePromptWasAsked = containsConfidencePrompt(lastAssistantMessage?.content);
-    const confidenceRating = confidencePromptWasAsked
+    const confidencePromptAlreadyAsked = dbMessages.some(
+      (message) =>
+        message.role === "assistant" && containsConfidencePrompt(message.content)
+    );
+    const confidenceRating = !isControlTurn && confidencePromptWasAsked
       ? extractConfidenceRating(lastUserMessage.content)
       : null;
 
@@ -244,7 +293,7 @@ export async function POST(req: Request) {
       filename: reading.filename,
       content: reading.content,
     }));
-    const sourcePassages = retrieveRelevantPassages(
+    const retrievedPassages = retrieveRelevantPassages(
       [
         currentTopicThread,
         lastUserMessage.content,
@@ -257,13 +306,32 @@ export async function POST(req: Request) {
         .join("\n"),
       sourceDocuments
     );
+    const priorityPassages = isAssignmentReferenceRequest(
+      lastUserMessage.content
+    )
+      ? retrieveRelevantPassages(
+          `${lastUserMessage.content}\nassignment instructions requirements learning outcomes rubric criteria`,
+          sourceDocuments.filter((source) =>
+            /assignment|learning-outcomes|rubrics/i.test(source.filename)
+          ),
+          6
+        )
+      : [];
+    const sourcePassages = Array.from(
+      new Map(
+        [...priorityPassages, ...retrievedPassages].map((passage) => [
+          passage.id,
+          passage,
+        ])
+      ).values()
+    ).slice(0, 8);
     const protectionDecision = assessProtectedRequest(
       lastUserMessage.content,
       studentSession.session.assessments,
       sourcePassages
     );
 
-    const systemPrompt = buildSystemPrompt(
+    const systemPrompt = buildSystemPromptSections(
       sourcePassages,
       studentSession.session.assessments.length > 0,
       {
@@ -281,6 +349,7 @@ export async function POST(req: Request) {
 
     const helpRequestCount = countHelpRequests([...dbMessages, lastUserMessage]);
     const effectiveHintRung = Math.max(
+      studentSession.supportRung,
       topicMastery?.hintLadderRung ?? 0,
       Math.min(Math.max(helpRequestCount - 1, 0), 6)
     );
@@ -294,6 +363,7 @@ export async function POST(req: Request) {
       previousQuestionType,
       unresolvedMisconceptions,
       confidenceRating,
+      confidencePromptAlreadyAsked,
       activeSoftRevisit,
       hintLadderRung: effectiveHintRung,
       prerequisiteMap: activePrerequisiteMap,
@@ -305,6 +375,21 @@ export async function POST(req: Request) {
       lastUserMessage.content,
       helpRequestCount
     );
+    const activeSupportPreference = isControlTurn
+      ? "more"
+      : studentSession.supportMode === "independent"
+        ? "less"
+        : payload.supportPreference;
+    const learnerAskedForHelp =
+      !isControlTurn && (isHelpRequest(lastUserMessage.content) || Boolean(discussionVersion));
+    const explicitSupportInstruction =
+      activeSupportPreference === "more"
+        ? "[TUTOR_CONTEXT: The learner explicitly requested one additional rung of support. Make the current cognitive step smaller or provide the next hint in the existing ladder. Do not complete the assignment for them.]"
+        : activeSupportPreference === "less" && learnerAskedForHelp
+          ? "[TUTOR_CONTEXT: An independent attempt was active, but the learner has now asked for help. Pause the independent attempt, provide exactly one smaller cue or sub-question, and return to adaptive support. Do not complete the assignment for them.]"
+        : activeSupportPreference === "less"
+          ? "[TUTOR_CONTEXT: An independent attempt is active. Evaluate the learner's attempt without supplying examples, candidate answers, decomposition categories, leading clues, or a new hint. Give concise feedback and ask one question that preserves learner ownership.]"
+          : "";
 
     let currentConfidenceCheckId: string | null = null;
     if (confidenceRating) {
@@ -319,16 +404,19 @@ export async function POST(req: Request) {
       currentConfidenceCheckId = confidenceCheck.id;
     }
 
-    const persistedUserMessage = await prisma.message.create({
-      data: {
-        studentSessionId,
-        role: "user",
-        content: lastUserMessage.content,
-        topicThread: currentTopicThread,
-      },
-    });
+    const persistedUserMessage = isControlTurn
+      ? null
+      : await prisma.message.create({
+          data: {
+            studentSessionId,
+            role: "user",
+            content: lastUserMessage.content,
+            topicThread: currentTopicThread,
+            workVersionId: discussionVersion?.id ?? null,
+          },
+        });
 
-    if (protectionDecision.protected) {
+    if (!isControlTurn && protectionDecision.protected) {
       const protectedResponse = buildProtectedCoachingResponse();
       const persistedAssistantMessage = await prisma.message.create({
         data: {
@@ -376,25 +464,136 @@ export async function POST(req: Request) {
       });
     }
 
+    const assignmentOrientation = isColleagueDemo && !isControlTurn && !discussionVersion
+      ? buildAssignmentOrientationResponse(lastUserMessage.content)
+      : null;
+
+    if (assignmentOrientation) {
+      const orientationCheckpoint = checkpoints[0];
+      const existingOrientationCheckpoint = orientationCheckpoint
+        ? studentCheckpoints.find(
+            (item) => item.checkpointId === orientationCheckpoint.id
+          )
+        : null;
+
+      await prisma.message.create({
+        data: {
+          studentSessionId,
+          role: "assistant",
+          content: assignmentOrientation.content,
+          topicThread: assignmentOrientation.topicThread,
+          mode: "comprehension",
+          questionType: "explain",
+          feedbackType: "extension",
+          tutorGrounding: {
+            create: {
+              studentSessionId,
+              status: "configuration_grounded",
+              sourceSetVersion: sourceSetVersion(sourceDocuments),
+              retrievalVersion: GROUNDING_VERSIONS.retrieval,
+              promptVersion: GROUNDING_VERSIONS.prompt,
+              parserVersion: GROUNDING_VERSIONS.parser,
+              learnerCitationVisible: false,
+              unsupportedReason: null,
+            },
+          },
+        },
+      });
+
+      if (orientationCheckpoint) {
+        if (existingOrientationCheckpoint) {
+          await prisma.studentCheckpoint.update({
+            where: { id: existingOrientationCheckpoint.id },
+            data: {
+              status:
+                existingOrientationCheckpoint.status === "unseen"
+                  ? "probing"
+                  : existingOrientationCheckpoint.status,
+              turnsSpent: existingOrientationCheckpoint.turnsSpent + 1,
+            },
+          });
+        } else {
+          await prisma.studentCheckpoint.create({
+            data: {
+              studentSessionId,
+              checkpointId: orientationCheckpoint.id,
+              status: "probing",
+              turnsSpent: 1,
+            },
+          });
+        }
+      }
+
+      return new Response(assignmentOrientation.content, {
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "X-AI-Response-Mode": "assignment-configuration",
+          ...rateLimit.headers,
+        },
+      });
+    }
+
+    const contextualizedControlMessage = `${instruction}${learnerSupportInstruction ? `\n${learnerSupportInstruction}` : ""}${explicitSupportInstruction ? `\n${explicitSupportInstruction}` : ""}\n\nInterface control event: ${lastUserMessage.content}`;
+    const workDiscussionInstruction = discussionVersion
+      ? buildWorkDiscussionContext(discussionVersion)
+      : "";
     const anthropicMessages = incomingMessages.map((message, index) => {
       if (index === incomingMessages.length - 1 && message.role === "user") {
         return {
           role: message.role,
-          content: `${instruction}${learnerSupportInstruction ? `\n${learnerSupportInstruction}` : ""}\n\nUser Message: ${message.content}`,
+          content: `${instruction}${learnerSupportInstruction ? `\n${learnerSupportInstruction}` : ""}${explicitSupportInstruction ? `\n${explicitSupportInstruction}` : ""}${workDiscussionInstruction ? `\n${workDiscussionInstruction}` : ""}\n\nUser Message: ${message.content}`,
         };
       }
 
       return { role: message.role, content: message.content };
     });
+    if (isControlTurn) {
+      anthropicMessages.push({
+        role: "user",
+        content: contextualizedControlMessage,
+      });
+    }
 
     const encoder = new TextEncoder();
     let capturedDiagnosticInput: Parameters<typeof runDiagnostic>[0] | null =
       null;
+    const tutorModel = selectTutorModel({
+      learnerMessage: lastUserMessage.content,
+      isColleagueDemo,
+      supportPreference: activeSupportPreference,
+    });
+    const anthropicSystem = [
+      {
+        type: "text" as const,
+        text: systemPrompt.cacheable,
+        cache_control: { type: "ephemeral" as const },
+      },
+      {
+        type: "text" as const,
+        text: systemPrompt.dynamic,
+      },
+    ];
+    const tutorMaxTokens = tutorModel === MODEL_PRIMARY ? 4096 : 1200;
+    const tutorInferenceConfig =
+      tutorModel === MODEL_PRIMARY
+        ? {
+            thinking: { type: "adaptive" as const, display: "omitted" as const },
+            output_config: { effort: "low" as const },
+          }
+        : {};
+    const requestStartedAt = Date.now();
+    let firstVisibleTextAt: number | null = null;
+    const primaryUsage: TokenUsage = {};
+    let recoveryUsage: TokenUsage | null = null;
+    let retryCount = 0;
+    let retryModel: string | null = null;
     const anthropicStream = await getAnthropic().messages.create({
-      model: MODEL_PRIMARY,
-      system: systemPrompt,
+      model: tutorModel,
+      system: anthropicSystem,
       messages: anthropicMessages,
-      max_tokens: 1400,
+      max_tokens: tutorMaxTokens,
+      cache_control: { type: "ephemeral" },
+      ...tutorInferenceConfig,
       stream: true,
     });
 
@@ -402,14 +601,112 @@ export async function POST(req: Request) {
       async start(controller) {
         try {
           let fullResponse = "";
+          let streamedLearnerText = "";
+          let stopReason: string | null = null;
+          const learnerStream = new LearnerVisibleStream();
+
+          const enqueueLearnerText = (value: string) => {
+            if (!value) return;
+            if (firstVisibleTextAt === null && value.trim()) {
+              firstVisibleTextAt = Date.now();
+            }
+            streamedLearnerText += value;
+            controller.enqueue(encoder.encode(value));
+          };
 
           for await (const event of anthropicStream) {
+            if (event.type === "message_start") {
+              primaryUsage.inputTokens = event.message.usage.input_tokens;
+              primaryUsage.cacheCreationInputTokens =
+                event.message.usage.cache_creation_input_tokens ?? 0;
+              primaryUsage.cacheReadInputTokens =
+                event.message.usage.cache_read_input_tokens ?? 0;
+              primaryUsage.outputTokens = event.message.usage.output_tokens;
+              primaryUsage.thinkingTokens =
+                event.message.usage.output_tokens_details?.thinking_tokens ?? 0;
+            }
             if (
               event.type === "content_block_delta" &&
               event.delta.type === "text_delta"
             ) {
               fullResponse += event.delta.text;
+              enqueueLearnerText(learnerStream.push(event.delta.text));
             }
+            if (event.type === "message_delta") {
+              if (event.delta.stop_reason) stopReason = event.delta.stop_reason;
+              primaryUsage.inputTokens =
+                event.usage.input_tokens ?? primaryUsage.inputTokens ?? 0;
+              primaryUsage.cacheCreationInputTokens =
+                event.usage.cache_creation_input_tokens ??
+                primaryUsage.cacheCreationInputTokens ??
+                0;
+              primaryUsage.cacheReadInputTokens =
+                event.usage.cache_read_input_tokens ??
+                primaryUsage.cacheReadInputTokens ??
+                0;
+              primaryUsage.outputTokens = event.usage.output_tokens;
+              primaryUsage.thinkingTokens =
+                event.usage.output_tokens_details?.thinking_tokens ?? 0;
+            }
+          }
+
+          enqueueLearnerText(learnerStream.finish());
+
+          let parsedResponse = parseTags(fullResponse);
+          if (!parsedResponse.cleanedText.trim()) {
+            retryCount = 1;
+            retryModel = MODEL_PRIMARY;
+            console.warn("Tutor returned metadata without learner-facing text; retrying", {
+              model: tutorModel,
+              stopReason,
+              rawLength: fullResponse.length,
+              studentSessionId,
+            });
+
+            const recovery = await getAnthropic().messages.create({
+              model: MODEL_PRIMARY,
+              system: anthropicSystem,
+              messages: [
+                ...anthropicMessages,
+                {
+                  role: "assistant" as const,
+                  content: fullResponse || "[No learner-facing response was produced.]",
+                },
+                {
+                  role: "user" as const,
+                  content: METADATA_ONLY_RETRY_INSTRUCTION,
+                },
+              ],
+              max_tokens: 1600,
+              thinking: { type: "disabled" },
+            });
+            recoveryUsage = {
+              inputTokens: recovery.usage.input_tokens,
+              cacheCreationInputTokens:
+                recovery.usage.cache_creation_input_tokens ?? 0,
+              cacheReadInputTokens: recovery.usage.cache_read_input_tokens ?? 0,
+              outputTokens: recovery.usage.output_tokens,
+              thinkingTokens:
+                recovery.usage.output_tokens_details?.thinking_tokens ?? 0,
+            };
+            const recoveredResponse = recovery.content
+              .filter((block) => block.type === "text")
+              .map((block) => block.text)
+              .join("");
+            const recoveredParsedResponse = parseTags(recoveredResponse);
+            if (!recoveredParsedResponse.cleanedText.trim()) {
+              console.error("Tutor retry also omitted learner-facing text", {
+                initialModel: tutorModel,
+                retryModel: MODEL_PRIMARY,
+                initialStopReason: stopReason,
+                retryStopReason: recovery.stop_reason,
+                studentSessionId,
+              });
+              throw new Error("EMPTY_TUTOR_RESPONSE_AFTER_RETRY");
+            }
+
+            fullResponse = recoveredResponse;
+            parsedResponse = recoveredParsedResponse;
           }
 
           const requestedSourceIds = parseSourceIds(fullResponse);
@@ -419,16 +716,19 @@ export async function POST(req: Request) {
             sourcePassages,
             fullResponse
           );
-          const requiresGrounding = responseRequiresGrounding(fullResponse, sourcePassages);
+          const requiresGrounding = activeSupportPreference
+            ? false
+            : responseRequiresGrounding(fullResponse, sourcePassages);
           // Source IDs, scope, and validation remain available to instructors and
           // the evidence system. They are deliberately not rendered to learners.
           const learnerCitationVisible = false;
-          const parsedResponse = parseTags(fullResponse);
-          const groundedResponse =
-            requiresGrounding && validCitations.length === 0
-              ? buildUnsupportedSourceResponse()
-              : parsedResponse.cleanedText;
-          const finalCleanedText = groundedResponse.replace(/[\u2014\u2013]/g, "-");
+          const finalCleanedText = parsedResponse.cleanedText.replace(
+            /[\u2014\u2013]/g,
+            "-"
+          );
+          if (!streamedLearnerText.trim()) {
+            enqueueLearnerText(finalCleanedText);
+          }
           const groundingStatus = requiresGrounding
             ? validCitations.length > 0
               ? knowledgeScope === "mixed"
@@ -463,7 +763,7 @@ export async function POST(req: Request) {
               content: finalCleanedText,
               topicThread: normalizedTopicThread,
               attemptNumber: nextState.newAttemptCount,
-              isGenuineAttempt: tags.isGenuineAttempt,
+              isGenuineAttempt: isControlTurn ? false : tags.isGenuineAttempt,
               mode: tags.mode,
               questionType: tags.questionType,
               feedbackType: tags.feedbackType,
@@ -500,9 +800,46 @@ export async function POST(req: Request) {
             },
           });
 
-          controller.enqueue(encoder.encode(finalCleanedText));
+          const combinedUsage: TokenUsage = {
+            inputTokens:
+              (primaryUsage.inputTokens ?? 0) +
+              (recoveryUsage?.inputTokens ?? 0),
+            cacheCreationInputTokens:
+              (primaryUsage.cacheCreationInputTokens ?? 0) +
+              (recoveryUsage?.cacheCreationInputTokens ?? 0),
+            cacheReadInputTokens:
+              (primaryUsage.cacheReadInputTokens ?? 0) +
+              (recoveryUsage?.cacheReadInputTokens ?? 0),
+            outputTokens:
+              (primaryUsage.outputTokens ?? 0) +
+              (recoveryUsage?.outputTokens ?? 0),
+            thinkingTokens:
+              (primaryUsage.thinkingTokens ?? 0) +
+              (recoveryUsage?.thinkingTokens ?? 0),
+          };
+          await recordModelUsage({
+            sessionId: studentSession.session.id,
+            studentSessionId,
+            messageId: persistedAssistantMessage.id,
+            operation: "tutor_response",
+            model: tutorModel,
+            retryModel,
+            usage: combinedUsage,
+            latencyMs: Date.now() - requestStartedAt,
+            timeToFirstTextMs:
+              firstVisibleTextAt === null
+                ? null
+                : firstVisibleTextAt - requestStartedAt,
+            retryCount,
+            stopReason,
+            estimatedCostUsd:
+              estimateAnthropicCostUsd(tutorModel, primaryUsage) +
+              (recoveryUsage
+                ? estimateAnthropicCostUsd(MODEL_PRIMARY, recoveryUsage)
+                : 0),
+          });
 
-          const diagnosticInput = {
+          const diagnosticInput = persistedUserMessage ? {
             studentSessionId,
             sessionId: studentSession.session.id,
             userMessageId: persistedUserMessage.id,
@@ -532,11 +869,19 @@ export async function POST(req: Request) {
               role: message.role as "user" | "assistant",
               content: message.content,
             })),
-          };
+          } : null;
 
-          capturedDiagnosticInput = diagnosticInput;
+          capturedDiagnosticInput = diagnosticInput && shouldRunDiagnostic({
+            studentMessage: diagnosticInput.studentMessage,
+            isGenuineAttempt: tags.isGenuineAttempt,
+            feedbackType: tags.feedbackType,
+            unresolvedMisconceptionCount:
+              diagnosticInput.unresolvedMisconceptionIds.length,
+          })
+            ? diagnosticInput
+            : null;
 
-          if (checkpointStatusMatches.length > 0) {
+          if (!isControlTurn && checkpointStatusMatches.length > 0) {
             const studentCheckpointMap = new Map(
               studentCheckpoints.map((item: any) => [item.checkpointId, item])
             );
@@ -670,21 +1015,86 @@ export async function POST(req: Request) {
             });
           }
 
-          await evaluateMastery(
-            studentSessionId,
-            normalizedTopicThread,
-            nextHintRung
-          );
-          if (
-            currentTopicThread &&
-            normalizedTopicThread &&
-            currentTopicThread !== normalizedTopicThread
-          ) {
+          if (!isControlTurn) {
             await evaluateMastery(
               studentSessionId,
-              currentTopicThread,
-              topicMastery?.hintLadderRung ?? 0
+              normalizedTopicThread,
+              nextHintRung
             );
+            if (
+              currentTopicThread &&
+              normalizedTopicThread &&
+              currentTopicThread !== normalizedTopicThread
+            ) {
+              await evaluateMastery(
+                studentSessionId,
+                currentTopicThread,
+                topicMastery?.hintLadderRung ?? 0
+              );
+            }
+          }
+
+          if (isControlTurn) {
+            const nextRung = Math.min(studentSession.supportRung + 1, 6);
+            await prisma.$transaction([
+              prisma.studentSession.update({
+                where: { id: studentSessionId },
+                data: { supportMode: "adaptive", supportRung: nextRung },
+              }),
+              prisma.supportControlEvent.create({
+                data: {
+                  studentSessionId,
+                  action: "more_support_requested",
+                  fromMode: studentSession.supportMode,
+                  toMode: "adaptive",
+                  fromRung: studentSession.supportRung,
+                  toRung: nextRung,
+                  reason: "The learner selected one additional rung of support in the interface.",
+                },
+              }),
+            ]);
+          } else if (
+            studentSession.supportMode === "independent" &&
+            (learnerAskedForHelp ||
+              isSubstantiveResponse(lastUserMessage.content))
+          ) {
+            const nextRung = learnerAskedForHelp
+              ? Math.min(studentSession.supportRung + 1, 6)
+              : studentSession.supportRung;
+            await prisma.$transaction([
+              prisma.studentSession.update({
+                where: { id: studentSessionId },
+                data: { supportMode: "adaptive", supportRung: nextRung },
+              }),
+              prisma.supportControlEvent.create({
+                data: {
+                  studentSessionId,
+                  action: learnerAskedForHelp
+                    ? "independent_attempt_paused_for_help"
+                    : "independent_attempt_completed",
+                  fromMode: "independent",
+                  toMode: "adaptive",
+                  fromRung: studentSession.supportRung,
+                  toRung: nextRung,
+                  reason: learnerAskedForHelp
+                    ? "The learner asked for help during the independent attempt."
+                    : "The learner completed an attempt and received feedback.",
+                },
+              }),
+            ]);
+          } else if (studentSession.supportMode === "independent") {
+            await prisma.supportControlEvent.create({
+              data: {
+                studentSessionId,
+                action: "independent_attempt_continues",
+                fromMode: "independent",
+                toMode: "independent",
+                fromRung: studentSession.supportRung,
+                toRung: studentSession.supportRung,
+                reason:
+                  "The learner has not yet made a substantive attempt or asked for help.",
+              },
+            });
           }
 
           controller.close();

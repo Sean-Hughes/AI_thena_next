@@ -613,17 +613,6 @@ export default function SessionAnalysisPage() {
     }
   }
 
-  const handleExport = () => {
-    if (report?.stale) {
-      setToast({
-        tone: "error",
-        message: "Refresh the teaching brief before exporting the PDF.",
-      });
-      return;
-    }
-    window.location.href = `/api/sessions/${sessionId}/report/export`;
-  };
-
   // ─── Report-derived data ────────────────────────────────────────────────────
 
   const sections = report ? parseReportSections(report.content) : null;
@@ -724,12 +713,6 @@ export default function SessionAnalysisPage() {
                 </button>
               )}
 
-              {/* Export demoted to secondary */}
-              {(effectiveView === "brief" || effectiveView === "quick") && report && (
-                <button onClick={handleExport} className="minerva-button minerva-button-secondary">
-                  Export PDF
-                </button>
-              )}
             </div>
           </div>
           <div className="mt-6">
@@ -760,7 +743,7 @@ export default function SessionAnalysisPage() {
           >
             <p className="font-semibold">This teaching brief needs to be refreshed.</p>
             <p className="mt-1 text-[var(--dim-grey)]">
-              Evidence or recommendations changed after it was generated. Click Refresh brief before exporting.
+              Evidence or recommendations changed after it was generated. Refresh the brief before using it for planning.
             </p>
           </div>
         ) : null}

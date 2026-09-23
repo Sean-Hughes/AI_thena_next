@@ -15,7 +15,7 @@
  * Needs strong reasoning and instruction-following.
  */
 export const MODEL_PRIMARY =
-  process.env.ANTHROPIC_MODEL_PRIMARY ?? "claude-sonnet-4-6";
+  process.env.ANTHROPIC_MODEL_PRIMARY ?? "claude-sonnet-5";
 
 /**
  * Fast model: used for diagnostics, checkpoint linting, question suggestions,
@@ -27,3 +27,28 @@ export const MODEL_PRIMARY =
  */
 export const MODEL_FAST =
   process.env.ANTHROPIC_MODEL_FAST ?? "claude-haiku-4-5-20251001";
+
+export function selectTutorModel(input: {
+  learnerMessage: string;
+  isColleagueDemo: boolean;
+  supportPreference?: "more" | "less";
+}): string {
+  if (!input.isColleagueDemo) return MODEL_PRIMARY;
+  if (input.supportPreference) return MODEL_FAST;
+
+  const message = input.learnerMessage.trim().toLowerCase();
+  const reasoningSignal =
+    /\b(i think|i guess|i believe|because|therefore|which means|my reasoning|my argument|my example|agent|attribute|interaction|feedback|micro|meso|macro|emergen|system level|outcome)\b/.test(
+      message
+    );
+  const evaluationRequest =
+    /\b(evaluate|critique|assess|score|rubric|compare|counterargument|alternative decomposition|review my|draft|outline)\b/.test(
+      message
+    );
+  const substantialWork =
+    message.length > 280 ||
+    evaluationRequest ||
+    (reasoningSignal && message.length > 160);
+
+  return substantialWork ? MODEL_PRIMARY : MODEL_FAST;
+}

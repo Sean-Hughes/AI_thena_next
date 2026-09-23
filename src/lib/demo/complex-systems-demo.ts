@@ -1,4 +1,6 @@
-export type DemoView = "intro" | "learner" | "instructor" | "reviewer";
+import type { AssignmentEvidenceModel } from "./assignment-evidence-model";
+
+export type DemoView = "intro" | "learner" | "instructor";
 export type EvidenceStatus = "provisional" | "approved" | "revised" | "rejected";
 
 export interface ReasoningProfile {
@@ -22,13 +24,6 @@ export interface CoachResponse {
   prompt: string;
 }
 
-export interface ReviewerFeedback {
-  ratings: Record<string, number | null>;
-  credible: string;
-  challenge: string;
-  change: string;
-}
-
 export const SYSTEMS_SOCIETY_DEMO = {
   id: "systems-society-system-analysis-demo",
   course: "Systems & Society",
@@ -50,6 +45,196 @@ export const SYSTEMS_SOCIETY_DEMO = {
     ],
     rubricScale: { minimum: 0, maximum: 5 },
   },
+  instructorEvidence: {
+    schemaVersion: "1.0",
+    deliverable: {
+      label: "Complex social-system analysis",
+      description:
+        "An 800-1,000-word evidence-based analysis that applies the configured learning outcomes and submission requirements.",
+    },
+    evidenceSources: [
+      {
+        id: "learner-ai-conversation",
+        label: "Student-AI conversation",
+        description:
+          "Questions, explanations, decisions, revisions, and attempts made during this assignment-support conversation.",
+        availableInDemo: true,
+      },
+      {
+        id: "learner-work-product",
+        label: "Student work",
+        description:
+          "Drafts, outlines, notes, or the submitted assignment. These are only available when the student shares them.",
+        availableInDemo: false,
+      },
+      {
+        id: "external-performance",
+        label: "External or observed performance",
+        description:
+          "Presentations, practical performance, collaboration, or other evidence that takes place outside the conversation.",
+        availableInDemo: false,
+      },
+    ],
+    milestones: [
+      {
+        id: "orient-and-select",
+        title: "Understand the task and select a system",
+        description:
+          "Make sense of the assignment, choose an appropriate system, and justify why it is both complex and social.",
+        successIndicator:
+          "The student can explain the task in their own words and justify a suitable system using relevant concepts.",
+        outcomeIds: ["system-analysis"],
+        checkpoints: [
+          {
+            id: "understand-assignment",
+            prompt:
+              "Can the learner explain what the assignment requires and identify an appropriate place to begin?",
+            processLevel: "understand",
+            expectations: [
+              "Distinguishes the assignment's main stages, learning outcomes, and submission constraints.",
+              "Identifies the next decision or concept they need to work on rather than merely repeating instructions.",
+            ],
+            misconceptionSeeds: [
+              "Treating the task as a generic descriptive report rather than a reasoned complex-system analysis.",
+            ],
+          },
+          {
+            id: "select-system",
+            prompt:
+              "Can the learner select or evaluate a system and justify why it is both complex and social?",
+            processLevel: "evaluate",
+            expectations: [
+              "Identifies interacting people or social actors and explains what makes the system social.",
+              "Uses interaction, feedback, adaptation, unpredictability, or emergence to distinguish complexity from mere complication.",
+            ],
+            misconceptionSeeds: [
+              "Assuming that a system is complex merely because it is large or contains many parts.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "frame-analysis",
+        title: "Give the analysis an explanatory purpose",
+        description:
+          "State a question that determines which parts, levels, and interactions are relevant.",
+        successIndicator:
+          "The student states a focused explanatory question and connects it to what belongs in the analysis.",
+        outcomeIds: ["system-analysis"],
+        checkpoints: [
+          {
+            id: "explanatory-question",
+            prompt:
+              "What explanatory question gives the student's decomposition a clear purpose?",
+            processLevel: "integrate",
+            expectations: [
+              "States a specific question about the selected system.",
+              "Explains how the question determines which parts, attributes, and levels are relevant.",
+            ],
+            misconceptionSeeds: [
+              "Treating system analysis as an inventory of components without an explanatory purpose.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "multilevel-analysis",
+        title: "Develop the multilevel system analysis",
+        description:
+          "Identify relevant agents and attributes and trace consequential interactions within and across levels.",
+        successIndicator:
+          "The student explains why the chosen decomposition helps answer the question and what an alternative would miss.",
+        outcomeIds: ["system-analysis"],
+        checkpoints: [
+          {
+            id: "multilevel-interactions",
+            prompt:
+              "How do relevant agents, attributes, and interactions operate within and across micro, meso, and macro levels?",
+            processLevel: "integrate",
+            expectations: [
+              "Identifies relevant agents and attributes rather than only physical components.",
+              "Traces consequential interactions within and between appropriate levels.",
+            ],
+            misconceptionSeeds: [
+              "Naming three levels without explaining interactions within or between them.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "emergent-property",
+        title: "Explain an emergent property",
+        description:
+          "Identify a defensible higher-level behavior and explain how lower-level interactions plausibly produce it.",
+        successIndicator:
+          "The student justifies why the property is emergent and connects it to specific interactions in the system.",
+        outcomeIds: ["emergent-properties", "system-analysis"],
+        checkpoints: [
+          {
+            id: "explain-emergence",
+            prompt:
+              "Can the learner explain an emergent property and how interactions in the system produce it?",
+            processLevel: "explain",
+            expectations: [
+              "Identifies a defensible property at the meso or macro level.",
+              "Explains how specific lower-level interactions plausibly give rise to that property.",
+            ],
+            misconceptionSeeds: [
+              "Treating an individual characteristic, simple total, or predictable output as an emergent property.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "evidence-and-requirements",
+        title: "Support and present the analysis",
+        description:
+          "Use appropriate evidence and meet the assignment's communication, attribution, and formatting requirements.",
+        successIndicator:
+          "The student connects reliable evidence to claims and can identify the professional requirements that apply.",
+        outcomeIds: ["evidence-based", "professionalism"],
+        checkpoints: [
+          {
+            id: "evidence-and-professionalism",
+            prompt:
+              "Can the learner justify their evidence choices and identify the professional requirements that apply?",
+            processLevel: "evaluate",
+            expectations: [
+              "Connects relevant and reliable evidence to claims or assumptions that require support.",
+              "Recognizes APA attribution, no quotations, learning-outcome footnotes, word count, and proofreading requirements.",
+            ],
+            misconceptionSeeds: [
+              "Treating evidence and APA conventions as an end-stage formatting exercise rather than part of the reasoning process.",
+            ],
+          },
+        ],
+      },
+      {
+        id: "independent-application",
+        title: "Reapply the reasoning with less support",
+        description:
+          "Adapt a relevant reasoning move to a changed question or condition without reproducing the earlier scaffold.",
+        successIndicator:
+          "The student adapts the reasoning independently and explains why the changed context requires different choices.",
+        outcomeIds: ["system-analysis"],
+        checkpoints: [
+          {
+            id: "reduced-support-transfer",
+            prompt:
+              "Can the learner reapply a relevant reasoning move to their system with less support?",
+            processLevel: "evaluate",
+            expectations: [
+              "Adapts the relevant concept or analysis to a changed question or condition.",
+              "Explains the adaptation without reproducing the earlier scaffold or accepting AI language unchanged.",
+            ],
+            misconceptionSeeds: [
+              "Repeating a prior structure without considering how the new question changes what is relevant.",
+            ],
+          },
+        ],
+      },
+    ],
+  } satisfies AssignmentEvidenceModel,
   steps: [
     {
       number: 1,
@@ -144,6 +329,7 @@ export const SYSTEMS_SOCIETY_DEMO = {
     {
       id: "evidence-based",
       label: "#EvidenceBased",
+      applicationRequirement: "source_use",
       short:
         "Identify relevant, reliable evidence and structure it so it supports the analysis clearly and persuasively.",
       rubric: [
@@ -277,33 +463,6 @@ export const SYSTEMS_SOCIETY_DEMO = {
       role: "assistant" as const,
       content:
         "That is a defensible cross-level hypothesis, and your uncertainty is useful: the network-level link and evidence still need work. Before we add more support, explain **why this decomposition is more useful for your delay question than simply listing trains, tracks, and stations.**",
-    },
-  ],
-  reviewerCriteria: [
-    {
-      id: "learner-ownership",
-      label: "Learner ownership",
-      question: "Does the AI coach leave the important intellectual work with the learner?",
-    },
-    {
-      id: "learning-value",
-      label: "Learning value",
-      question: "Does the exchange create attempt, feedback, revision, and reduced-support practice?",
-    },
-    {
-      id: "evidence-credibility",
-      label: "Evidence credibility",
-      question: "Are observation, interpretation, uncertainty, and missing evidence kept distinct?",
-    },
-    {
-      id: "recommendation-usefulness",
-      label: "Recommendation usefulness",
-      question: "Could the learner and instructor act on the recommended next steps?",
-    },
-    {
-      id: "ease-of-understanding",
-      label: "Ease of understanding",
-      question: "Could a first-time colleague understand the purpose, roles, and sequence unaided?",
     },
   ],
 } as const;
@@ -488,27 +647,4 @@ export function getEvidenceBand(profile: ReasoningProfile) {
   if (profile.observedCount >= 5) return 3;
   if (profile.observedCount >= 2) return 2;
   return 1;
-}
-
-export function formatReviewerFeedback(feedback: ReviewerFeedback) {
-  const ratingLines = SYSTEMS_SOCIETY_DEMO.reviewerCriteria.map((criterion) => {
-    const value = feedback.ratings[criterion.id];
-    return `- ${criterion.label}: ${value === null || value === undefined ? "Not rated" : `${value}/5`}`;
-  });
-
-  return [
-    "AI-supported assignment demo feedback",
-    "",
-    "Ratings",
-    ...ratingLines,
-    "",
-    "What felt credible?",
-    feedback.credible.trim() || "No comment",
-    "",
-    "What would you challenge?",
-    feedback.challenge.trim() || "No comment",
-    "",
-    "What should change before testing with real students?",
-    feedback.change.trim() || "No comment",
-  ].join("\n");
 }

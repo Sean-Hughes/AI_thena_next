@@ -184,7 +184,16 @@ export function responseRequiresGrounding(
   return /\[(DIRECT_ANSWER|FEEDBACK_TYPE|EXPERT_MODEL):/i.test(response) || overlapsSource;
 }
 
-export function buildUnsupportedSourceResponse(): string {
+export function buildUnsupportedSourceResponse(learnerMessage = ""): string {
+  const askedForInformation =
+    /\?|^(what|which|who|when|where|why|how|can|could|would|please|help|give|show|explain|tell|ask|for the next step|i need)\b/i.test(
+      learnerMessage.trim()
+    );
+
+  if (askedForInformation) {
+    return "I do not have enough verified course material in this turn to answer that accurately. I can still explain it using broader knowledge or help you locate the relevant part of the assignment and readings.\n\n**Which would be more useful?**";
+  }
+
   return "I cannot verify that claim from the course materials available here. I can still help you test the idea using broader knowledge or identify what evidence would support it.\n\n**What claim are you trying to establish?**";
 }
 

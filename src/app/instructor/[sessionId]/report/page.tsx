@@ -176,8 +176,6 @@ export default function ReportPage() {
   const [sessionPurpose, setSessionPurpose] = useState<string>("pre_class");
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fetchReport = async (forceRefresh = false) => {
@@ -227,53 +225,6 @@ export default function ReportPage() {
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.sessionId]);
-
-  const handleExport = async () => {
-    if (report?.stale) {
-      setExportError("Refresh this teaching brief before exporting it.");
-      return;
-    }
-
-    setIsExporting(true);
-    setExportError(null);
-    try {
-      const response = await fetch(
-        "/api/sessions/" + params.sessionId + "/report/export"
-      );
-      if (!response.ok) {
-        let message = "We could not create the PDF. Please try again.";
-        try {
-          const body = (await response.json()) as { error?: string };
-          if (body.error) message = body.error;
-        } catch {
-          // Keep the safe fallback when the server does not return JSON.
-        }
-        throw new Error(message);
-      }
-
-      const blob = await response.blob();
-      const disposition = response.headers.get("Content-Disposition") ?? "";
-      const filename =
-        disposition.match(/filename="?([^";]+)"?/i)?.[1] ??
-        "ai-thena-teaching-brief.pdf";
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
-    } catch (exportFailure: unknown) {
-      setExportError(
-        exportFailure instanceof Error
-          ? exportFailure.message
-          : "We could not create the PDF. Please try again."
-      );
-    } finally {
-      setIsExporting(false);
-    }
-  };
 
   if (isLoading) {
     return <LoadingState variant="page" message="Building instructor recommendations…" />;
@@ -364,14 +315,6 @@ export default function ReportPage() {
                   {isRefreshing ? "Refreshing..." : "Refresh brief"}
                 </button>
               ) : null}
-              <button
-                onClick={handleExport}
-                className="minerva-button"
-                disabled={isExporting || report.stale}
-                aria-describedby={report.stale ? "stale-brief-message" : undefined}
-              >
-                {isExporting ? "Preparing PDF..." : "Export PDF"}
-              </button>
             </div>
           </div>
           <div className="mt-6">
@@ -400,19 +343,9 @@ export default function ReportPage() {
             <p className="font-semibold">This brief is older than the current evidence or review state.</p>
             <p className="mt-1 text-[var(--dim-grey)]">
               {report.regenerationAllowed
-                ? "Refresh the brief before using it for planning or export."
+                ? "Refresh the brief before using it for planning."
                 : "Ask a session owner or editor to refresh it before consequential use."}
             </p>
-          </section>
-        ) : null}
-
-        {exportError ? (
-          <section
-            className="minerva-card border-l-4 border-[var(--signal)] p-5 text-sm text-[var(--charcoal)]"
-            role="alert"
-          >
-            <p className="font-semibold">PDF export was not completed.</p>
-            <p className="mt-1 text-[var(--dim-grey)]">{exportError}</p>
           </section>
         ) : null}
 

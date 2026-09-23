@@ -43,6 +43,7 @@ next-env.d.ts
 
 # local sqlite artifacts
 /dev.db
+/next.db
 /prisma/*.db
 
 # clerk configuration (can include secrets)

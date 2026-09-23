@@ -174,7 +174,7 @@ test("Phase 7 surfaces expose proportionate recommendations and every instructor
   assert.match(primaryTeachingBrief, /TeachingBriefFacilitationPivots/);
   assert.match(primaryTeachingBrief, /pivots=\{report\.brief\.facilitationPivots\}/);
   assert.match(primaryTeachingBrief, /This teaching brief needs to be refreshed/);
-  assert.match(primaryTeachingBrief, /Refresh the teaching brief before exporting the PDF/);
+  assert.match(primaryTeachingBrief, /Refresh the brief before using it for planning/);
   assert.match(exportTemplate, /Recommended facilitation pivots/);
   assert.match(exportTemplate, /Step back when:/);
   assert.match(reportGenerator, /Do not invent, change, or escalate a facilitation mode/);

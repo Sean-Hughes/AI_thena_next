@@ -1,12 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, prisma } from "@/lib/db";
-import { ensureNormalizedEvidenceDefinitions } from "@/lib/evidence-definitions";
 import { createLearnerCapability } from "@/lib/learner-capability";
+import { isDemoWorkspaceAuthorized } from "@/lib/demo/workspace-auth";
+import { DEMO_SESSION_NAME_PREFIX } from "@/lib/demo/run-record";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate-limit";
 import { SYSTEMS_SOCIETY_DEMO } from "@/lib/demo/complex-systems-demo";
+import { flattenEvidenceCheckpoints } from "@/lib/demo/assignment-evidence-model";
+import { INSTRUCTOR_SNAPSHOT_FIXTURE } from "@/lib/demo/instructor-snapshot-fixture";
 
-export const DEMO_SESSION_NAME_PREFIX = "AI_thena colleague demo ·";
 
 const COURSE_MATERIALS = [
   {
@@ -146,6 +148,7 @@ LEARNER-FACING VOICE AND EXPERIENCE
 - Lead with the answer, distinction, or next step the learner actually needs. Do not begin with generic praise or a recap of everything they said.
 - Use ordinary language before course shorthand. If a term matters, explain it through what the learner will need to notice, decide, compare, or revise.
 - Name the learner's actual activity accurately. They may be asking for orientation, checking a concept, choosing a system, testing an idea, or revising reasoning. Do not describe every contribution as "reasoning."
+- When the learner asks what a term means or says they are confused, explain the term clearly first. Then use one short example or check question. Do not make them guess a definition before they have enough knowledge to attempt it.
 - Make the mechanism visible. Say what is sound, what is missing, why it matters for this assignment, and what the learner should do next.
 - Treat the learner as the author and decision-maker. Invite them to explain, choose, test, revise, or defend; never imply that polished AI language is evidence of their capability.
 - Keep one coherent thread. Answer the present need, then ask one purposeful question that creates the next useful piece of learner work.
@@ -153,92 +156,9 @@ LEARNER-FACING VOICE AND EXPERIENCE
 - Sound like a thoughtful practitioner with a point of view, not an automated rubric or optimization system. Keep responses concise enough to use without flattening a necessary distinction.
 `;
 
-const CHECKPOINTS = [
-  {
-    orderIndex: 0,
-    prompt: "Can the learner explain what the assignment requires and identify an appropriate place to begin?",
-    processLevel: "understand",
-    expectations: [
-      "Distinguishes the assignment's main stages, learning outcomes, and submission constraints.",
-      "Identifies the next decision or concept they need to work on rather than merely repeating instructions.",
-    ],
-    misconceptionSeeds: [
-      "Treating the task as a generic descriptive report rather than a reasoned complex-system analysis.",
-    ],
-  },
-  {
-    orderIndex: 1,
-    prompt: "Can the learner select or evaluate a system and justify why it is both complex and social?",
-    processLevel: "evaluate",
-    expectations: [
-      "Identifies interacting people or social actors and explains what makes the system social.",
-      "Uses interaction, feedback, adaptation, unpredictability, or emergence to distinguish complexity from mere complication.",
-    ],
-    misconceptionSeeds: [
-      "Assuming that a system is complex merely because it is large or contains many parts.",
-    ],
-  },
-  {
-    orderIndex: 2,
-    prompt: "What explanatory question gives the learner's decomposition a clear purpose?",
-    processLevel: "integrate",
-    expectations: [
-      "States a specific question about the selected system.",
-      "Explains how the question determines which parts, attributes, and levels are relevant.",
-    ],
-    misconceptionSeeds: [
-      "Treating system analysis as an inventory of components without an explanatory purpose.",
-    ],
-  },
-  {
-    orderIndex: 3,
-    prompt: "How do relevant agents, attributes, and interactions operate within and across micro, meso, and macro levels?",
-    processLevel: "integrate",
-    expectations: [
-      "Identifies relevant agents and attributes rather than only physical components.",
-      "Traces consequential interactions within and between appropriate levels.",
-    ],
-    misconceptionSeeds: [
-      "Naming three levels without explaining interactions within or between them.",
-    ],
-  },
-  {
-    orderIndex: 4,
-    prompt: "Can the learner explain an emergent property and how interactions in the system produce it?",
-    processLevel: "explain",
-    expectations: [
-      "Identifies a defensible property at the meso or macro level.",
-      "Explains how specific lower-level interactions plausibly give rise to that property.",
-    ],
-    misconceptionSeeds: [
-      "Treating an individual characteristic, simple total, or predictable output as an emergent property.",
-    ],
-  },
-  {
-    orderIndex: 5,
-    prompt: "Can the learner justify their evidence choices and identify the professional requirements that apply?",
-    processLevel: "evaluate",
-    expectations: [
-      "Connects relevant and reliable evidence to claims or assumptions that require support.",
-      "Recognizes APA attribution, no quotations, learning-outcome footnotes, word count, and proofreading requirements.",
-    ],
-    misconceptionSeeds: [
-      "Treating evidence and APA conventions as an end-stage formatting exercise rather than part of the reasoning process.",
-    ],
-  },
-  {
-    orderIndex: 6,
-    prompt: "Can the learner reapply a relevant reasoning move to their system with less support?",
-    processLevel: "evaluate",
-    expectations: [
-      "Adapts the relevant concept or analysis to a changed question or condition.",
-      "Explains the adaptation without reproducing the earlier scaffold or accepting AI language unchanged.",
-    ],
-    misconceptionSeeds: [
-      "Repeating a prior structure without considering how the new question changes what is relevant.",
-    ],
-  },
-] as const;
+const CHECKPOINTS = flattenEvidenceCheckpoints(
+  SYSTEMS_SOCIETY_DEMO.instructorEvidence
+).map((checkpoint, orderIndex) => ({ ...checkpoint, orderIndex }));
 
 async function createDemoSession() {
   const runId = randomBytes(8).toString("hex");
@@ -246,17 +166,18 @@ async function createDemoSession() {
     data: {
       accessCode: `SYSTEMS-DEMO-${runId.toUpperCase()}`,
       name: `${DEMO_SESSION_NAME_PREFIX} ${SYSTEMS_SOCIETY_DEMO.course}`,
+      demoAssignmentKey: SYSTEMS_SOCIETY_DEMO.id,
       description: SYSTEMS_SOCIETY_DEMO.assignment.goal,
       courseContext:
         "The learner is taking Systems & Society and has not necessarily selected a system or understood the assignment yet. Begin by helping them locate where they are: understanding the task, learning the concepts and skills, choosing or checking a system, or discussing work they already created. This is assignment support, not a request to produce the paper.",
       learningGoal: SYSTEMS_SOCIETY_DEMO.assignment.currentTask,
       learningOutcomes:
         "#EvidenceBased - identify and structure relevant evidence\n#SystemAnalysis - analyze decompositions at multiple levels\n#EmergentProperties - identify emergent properties and their causes\n#Professionalism - follow academic and communication conventions\n#Audience - explain the system for an unfamiliar reader",
-      maxExchanges: 10,
+      maxExchanges: 30,
       stance: "mentor",
-      sessionPurpose: "after_class",
+      sessionPurpose: "assignment_support",
       planningOpeningQuestion:
-        "Where would you like to begin: understanding the assignment, explaining the key concepts and skills, choosing or checking a system, or discussing an idea or draft you already have?",
+        "Where would you like to begin: understanding the assignment, explaining the key concepts and skills, choosing or checking a system, or testing an idea? If you have work you have made, the separate work review gives feedback tied to that section.",
       planningTaskInstructions:
         `Orient before demanding an attempt. Do not assume the learner has chosen a system or understands the assignment. Route support according to their need, then ask for their thinking, diagnose what is missing, and offer the smallest useful scaffold. Support any defensible complex social system. Explain the full assignment, learning outcomes, concepts, and rubric when asked. Preserve learner ownership and do not write the assignment for them.\n\n${DEMO_TUTOR_VOICE}`,
       planningIntendedOutput:
@@ -290,9 +211,9 @@ async function createDemoSession() {
         })),
       },
     },
+    include: { checkpoints: { orderBy: { orderIndex: "asc" } } },
   });
 
-  await ensureNormalizedEvidenceDefinitions(session.id);
   return session;
 }
 
@@ -304,30 +225,138 @@ export async function POST(request: Request) {
   });
   if (!rateLimit.allowed) return rateLimitExceededResponse(rateLimit);
 
-  if (!process.env.ANTHROPIC_API_KEY?.trim()) {
-    return NextResponse.json(
-      {
-        mode: "unavailable",
-        reason: "MODEL_NOT_CONFIGURED",
-        message:
-          "Live AI is not configured on this server. Add ANTHROPIC_API_KEY to use the interactive experience.",
-      },
-      { status: 503, headers: rateLimit.headers }
-    );
-  }
-
   try {
     await ensureDatabaseReady();
+    const payload = (await request.json().catch(() => ({}))) as {
+      fixture?: string;
+      ownerRun?: boolean;
+    };
+    const cohortFixture = ["cohort-early", "cohort-stuck", "cohort-advancing"].includes(payload.fixture ?? "") ? payload.fixture : null;
+    const useInstructorFixture = payload.fixture === "instructor-snapshot" || Boolean(cohortFixture);
+    const ownerRun = payload.ownerRun === true;
+    if ((useInstructorFixture || ownerRun) && !isDemoWorkspaceAuthorized(request)) {
+      return NextResponse.json({ error: "The demo workspace is required for prepared runs." }, { status: 403 });
+    }
+    if (!useInstructorFixture && !process.env.ANTHROPIC_API_KEY?.trim()) {
+      return NextResponse.json({ mode: "unavailable", reason: "MODEL_NOT_CONFIGURED", message: "Live AI is not configured on this server. Add ANTHROPIC_API_KEY to use the interactive experience." }, { status: 503, headers: rateLimit.headers });
+    }
+    if (cohortFixture) {
+      const existing = await prisma.studentSession.findFirst({
+        where: { demoLabel: `Prepared cohort - ${cohortFixture.replace("cohort-", "")}`, demoIsFixture: true, session: { demoAssignmentKey: SYSTEMS_SOCIETY_DEMO.id } },
+        select: { id: true },
+      });
+      if (existing) return NextResponse.json({ existing: true, studentSessionId: existing.id }, { headers: rateLimit.headers });
+    }
     const session = await createDemoSession();
     const capability = createLearnerCapability();
     const learnerSuffix = randomBytes(3).toString("hex").toUpperCase();
+    const fixtureStartedAt = new Date(Date.now() - 20 * 60 * 1000);
     const studentSession = await prisma.studentSession.create({
       data: {
         sessionId: session.id,
-        studentName: `Demo learner ${learnerSuffix}`,
+        studentName: useInstructorFixture
+          ? cohortFixture ? `Sample student - ${cohortFixture.replace("cohort-", "")}` : INSTRUCTOR_SNAPSHOT_FIXTURE.learnerName
+          : `Demo learner ${learnerSuffix}`,
         accessTokenHash: capability.tokenHash,
+        demoIsFixture: useInstructorFixture,
+        demoOwnerRun: ownerRun,
+        demoLabel: cohortFixture ? `Prepared cohort - ${cohortFixture.replace("cohort-", "")}` : useInstructorFixture ? "Prepared instructor example" : ownerRun ? "My test run" : null,
+        demoSelectedSystem: useInstructorFixture ? INSTRUCTOR_SNAPSHOT_FIXTURE.selectedSystem : null,
+        startedAt: useInstructorFixture ? fixtureStartedAt : undefined,
+        supportMode: useInstructorFixture ? "independent" : "adaptive",
+        supportRung: useInstructorFixture ? 0 : 1,
       },
     });
+
+    let seededMessages: Array<{
+      id: string;
+      role: string;
+      content: string;
+    }> = [];
+    if (useInstructorFixture) {
+      const cohortMessages = cohortFixture === "cohort-early" ? [
+        { role: "assistant" as const, content: "What is your first decision for this assignment?" },
+        { role: "user" as const, content: "I am considering the subway system, but I am not sure yet how to turn it into an explanatory question." },
+      ] : cohortFixture === "cohort-stuck" ? [
+        { role: "assistant" as const, content: "Explain how a delay might spread across levels." },
+        { role: "user" as const, content: "Micro is passengers. Meso is stations. Macro is the whole MTA." },
+        { role: "assistant" as const, content: "What action or constraint links one level to another?" },
+        { role: "user" as const, content: "Micro is still passengers, meso is lines, and macro is the MTA. I cannot see how one causes the other." },
+        { role: "assistant" as const, content: "Try one passenger choice and what it does to a transfer station." },
+        { role: "user" as const, content: "I still have a list of levels. I do not know what happens between them." },
+      ] : INSTRUCTOR_SNAPSHOT_FIXTURE.messages;
+      const cohortWork = cohortFixture === "cohort-early" ? [] : cohortFixture === "cohort-stuck" ? INSTRUCTOR_SNAPSHOT_FIXTURE.workVersions.slice(0, 1) : INSTRUCTOR_SNAPSHOT_FIXTURE.workVersions;
+      await prisma.$transaction([
+        prisma.message.createMany({
+          data: cohortMessages.map((message, index) => ({
+            studentSessionId: studentSession.id,
+            role: message.role,
+            content: message.content,
+            topicThread: index < 6 ? "assignment orientation" : "system analysis",
+            attemptNumber: message.role === "user" ? Math.floor(index / 2) + 1 : null,
+            isGenuineAttempt: message.role === "user" ? true : null,
+            mode: message.role === "assistant" ? "socratic" : null,
+            questionType: message.role === "assistant" ? "explain" : null,
+            createdAt: new Date(fixtureStartedAt.getTime() + index * 45_000),
+          })),
+        }),
+        prisma.studentWorkVersion.createMany({
+          data: cohortWork.map((version, index) => ({
+            studentSessionId: studentSession.id,
+            ...version,
+            createdAt: new Date(fixtureStartedAt.getTime() + (12 + index * 7) * 45_000),
+            reviewedAt: new Date(fixtureStartedAt.getTime() + (13 + index * 7) * 45_000),
+          })),
+        }),
+        prisma.studentCheckpoint.createMany({
+          data: session.checkpoints.map((checkpoint, index) => ({
+            studentSessionId: studentSession.id,
+            checkpointId: checkpoint.id,
+            status:
+              cohortFixture === "cohort-early" ? (index === 0 ? "probing" : "unseen") : cohortFixture === "cohort-stuck" ? (index < 3 ? "evidence_insufficient" : "unseen") : INSTRUCTOR_SNAPSHOT_FIXTURE.checkpoints[index]?.status ?? "unseen",
+            turnsSpent:
+              cohortFixture === "cohort-stuck" && index < 3 ? 3 : INSTRUCTOR_SNAPSHOT_FIXTURE.checkpoints[index]?.turnsSpent ?? 0,
+            evidenceNotes:
+              INSTRUCTOR_SNAPSHOT_FIXTURE.checkpoints[index]?.evidenceNotes ?? null,
+          })),
+        }),
+        ...(cohortFixture === "cohort-early" || cohortFixture === "cohort-stuck" ? [] : [prisma.supportControlEvent.create({
+          data: {
+            studentSessionId: studentSession.id,
+            action: "reduced_support_requested",
+            fromMode: "adaptive",
+            toMode: "independent",
+            fromRung: 1,
+            toRung: 0,
+            reason:
+              "The sample learner completed the final comparison with reduced support.",
+            createdAt: new Date(fixtureStartedAt.getTime() + 18 * 45_000),
+          },
+        })]),
+      ]);
+      if (cohortFixture === "cohort-stuck") {
+        await prisma.lOAssessment.createMany({ data: [1, 2].map(() => ({ studentSessionId: studentSession.id, learningOutcome: "#SystemAnalysis", status: "2_developing", confidence: "medium", evidenceSummary: "The student named levels but could not explain a causal connection after two opportunities." })) });
+      } else if (cohortFixture === "cohort-advancing") {
+        await prisma.lOAssessment.createMany({ data: [
+          { learningOutcome: "#SystemAnalysis", status: "4_proficient", confidence: "medium", evidenceSummary: "The student linked choices and constraints across levels." },
+          { learningOutcome: "#EmergentProperties", status: "3_approaching", confidence: "medium", evidenceSummary: "The student described a plausible feedback loop." },
+          { learningOutcome: "#EvidenceBased", status: "not_evidenced", confidence: "low", evidenceSummary: "The student has not yet gathered a source." },
+          { learningOutcome: "#Professionalism", status: "not_evidenced", confidence: "low", evidenceSummary: "The student has not yet shared a full paper." },
+        ].map((item) => ({ studentSessionId: studentSession.id, ...item })) });
+      }
+      seededMessages = await prisma.message.findMany({
+        where: { studentSessionId: studentSession.id },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, role: true, content: true },
+      });
+    }
+
+    const seededWorkVersions = useInstructorFixture
+      ? await prisma.studentWorkVersion.findMany({
+          where: { studentSessionId: studentSession.id },
+          orderBy: { versionNumber: "desc" },
+        })
+      : [];
 
     return NextResponse.json(
       {
@@ -336,6 +365,14 @@ export async function POST(request: Request) {
         studentSessionId: studentSession.id,
         capabilityToken: capability.token,
         maxExchanges: session.maxExchanges,
+        fixture: useInstructorFixture ? payload.fixture : null,
+        selectedSystem: useInstructorFixture
+          ? INSTRUCTOR_SNAPSHOT_FIXTURE.selectedSystem
+          : null,
+        supportMode: studentSession.supportMode,
+        supportRung: studentSession.supportRung,
+        messages: seededMessages,
+        workVersions: seededWorkVersions,
       },
       { status: 201, headers: rateLimit.headers }
     );

@@ -139,8 +139,8 @@ test("report reads are viewer-safe while generation requires editor access", () 
     ),
     "utf8"
   );
-  assert.match(exportRoute, /if \(stale\)/);
-  assert.match(exportRoute, /status: 409/);
+  assert.match(exportRoute, /status: 410/);
+  assert.match(exportRoute, /PDF export is not available/);
 });
 
 test("rejected evidence is excluded from maps and misconception aggregates", () => {

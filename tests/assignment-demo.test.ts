@@ -5,9 +5,9 @@ import {
   SYSTEMS_SOCIETY_DEMO,
   analyzeReasoning,
   buildCoachResponse,
-  formatReviewerFeedback,
   getEvidenceBand,
 } from "../src/lib/demo/complex-systems-demo.ts";
+import { INSTRUCTOR_SNAPSHOT_FIXTURE } from "../src/lib/demo/instructor-snapshot-fixture.ts";
 
 test("the focused demo uses the supplied zero-to-five #SystemAnalysis rubric", () => {
   assert.deepEqual(SYSTEMS_SOCIETY_DEMO.assignment.rubricScale, {
@@ -26,6 +26,22 @@ test("the demo orients a first-time visitor without predetermining their system"
   assert.equal(SYSTEMS_SOCIETY_DEMO.outcomes.length, 4);
   assert.equal(SYSTEMS_SOCIETY_DEMO.additionalSkill.label, "#Audience");
   assert.ok(SYSTEMS_SOCIETY_DEMO.submissionRequirements.length >= 7);
+});
+
+test("the student workspace presents two clearly described ways to use the same coach", () => {
+  const component = readFileSync(
+    new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
+    "utf8"
+  );
+  assert.match(component, /Choose how to work with the coach/);
+  assert.match(component, /Ask a question or explore an idea/);
+  assert.match(component, /No draft needed/);
+  assert.match(component, /Get feedback on my work/);
+  assert.match(component, /Share a draft or section you made/);
+  assert.match(component, /onClick=\{\(\) => onLearnerTab\("conversation"\)\}/);
+  assert.match(component, /onClick=\{\(\) => onLearnerTab\("work"\)\}/);
+  assert.match(component, /aria-current=\{learnerTab === "conversation"/);
+  assert.match(component, /aria-current=\{learnerTab === "work"/);
 });
 
 test("the initial attempt is recognised as a list of levels with limited justification", () => {
@@ -80,24 +96,7 @@ test("band five requires evidence of considering an alternative decomposition", 
   assert.equal(getEvidenceBand(profile), 5);
 });
 
-test("reviewer feedback preserves zero and missing ratings", () => {
-  const text = formatReviewerFeedback({
-    ratings: {
-      "learner-ownership": 0,
-      "learning-value": 5,
-      "evidence-credibility": null,
-      "recommendation-usefulness": 3,
-      "ease-of-understanding": 4,
-    },
-    credible: "The learner role was clear.",
-    challenge: "Validate the inference rules.",
-    change: "Test with representative learners.",
-  });
-  assert.match(text, /Learner ownership: 0\/5/);
-  assert.match(text, /Evidence credibility: Not rated/);
-});
-
-test("the interactive demo uses real AI_thena services without a disguised fallback", () => {
+test("the interactive demo uses real AI_thena services and keeps instructor check-ins non-terminal", () => {
   const component = readFileSync(
     new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
     "utf8"
@@ -106,23 +105,75 @@ test("the interactive demo uses real AI_thena services without a disguised fallb
     new URL("../src/app/api/demo/start/route.ts", import.meta.url),
     "utf8"
   );
-  const endRoute = readFileSync(
-    new URL("../src/app/api/end-session/route.ts", import.meta.url),
-    "utf8"
-  );
-
-  assert.match(component, /fetch\("\/api\/demo\/opening"/);
+  assert.match(component, /fetchWithTimeout\([\s\S]*"\/api\/demo\/start"/);
   assert.match(component, /fetch\("\/api\/chat"/);
-  assert.match(component, /fetch\("\/api\/end-session"/);
+  assert.doesNotMatch(component, /fetch\("\/api\/end-session"/);
   assert.match(component, /fetch\("\/api\/demo\/evidence"/);
-  assert.match(component, /generateReport: false/);
-  assert.match(component, /generateReport: true/);
+  assert.doesNotMatch(component, /requestSnapshot|forceGeneration|generateReport/);
+  assert.match(component, /expectedLearnerContributions: learnerMessages\.length/);
   assert.doesNotMatch(component, /Guided fallback/i);
   assert.doesNotMatch(component, /buildCoachResponse/);
   assert.match(startRoute, /mode: "unavailable"/);
   assert.doesNotMatch(startRoute, /mode: "guided"/);
-  assert.match(endRoute, /learnerTurnCount < 3/);
-  assert.match(endRoute, /validateLearnerSummary/);
+  assert.doesNotMatch(component, /Preparing an interim snapshot/);
+  assert.match(component, /What you can see now/);
+  assert.match(component, /Reviewing the student&apos;s work/);
+  assert.match(component, /student can continue working/i);
+  assert.match(component, /Refresh evidence/);
+  assert.match(component, /Try connecting again/);
+  assert.match(component, /SESSION_START_TIMEOUT_MS/);
+});
+
+test("the instructor example seeds a labelled ten-contribution journey into the live pipeline", () => {
+  const component = readFileSync(
+    new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
+    "utf8"
+  );
+  const workspace = readFileSync(
+    new URL("../src/app/demo/workspace/workspace-client.tsx", import.meta.url),
+    "utf8"
+  );
+  const startRoute = readFileSync(
+    new URL("../src/app/api/demo/start/route.ts", import.meta.url),
+    "utf8"
+  );
+  const learnerContributions = INSTRUCTOR_SNAPSHOT_FIXTURE.messages.filter(
+    (message) => message.role === "user"
+  );
+
+  assert.equal(learnerContributions.length, 10);
+  assert.equal(INSTRUCTOR_SNAPSHOT_FIXTURE.workVersions.length, 2);
+  assert.equal(INSTRUCTOR_SNAPSHOT_FIXTURE.checkpoints.length, 7);
+  assert.match(INSTRUCTOR_SNAPSHOT_FIXTURE.learnerName, /sample student/i);
+  assert.doesNotMatch(component, /Open a populated instructor example/);
+  assert.match(workspace, /Load prepared example/);
+  assert.match(workspace, /instructor-snapshot/);
+  assert.match(startRoute, /isDemoWorkspaceAuthorized\(request\)/);
+  assert.match(startRoute, /prisma\.message\.createMany/);
+  assert.match(startRoute, /prisma\.studentWorkVersion\.createMany/);
+  assert.match(startRoute, /prisma\.studentCheckpoint\.createMany/);
+  assert.match(startRoute, /reduced_support_requested/);
+});
+
+test("the owner workspace can inspect saved runs without exposing a run list in the colleague view", () => {
+  const component = readFileSync(new URL("../src/app/demo/assignment-demo.tsx", import.meta.url), "utf8");
+  const workspace = readFileSync(new URL("../src/app/demo/workspace/workspace-client.tsx", import.meta.url), "utf8");
+  const runRoute = readFileSync(new URL("../src/app/api/demo/run/route.ts", import.meta.url), "utf8");
+  const draftRoute = readFileSync(new URL("../src/app/api/demo/draft/route.ts", import.meta.url), "utf8");
+  const workspaceRoute = readFileSync(new URL("../src/app/api/demo/workspace/runs/route.ts", import.meta.url), "utf8");
+  const evidenceRoute = readFileSync(new URL("../src/app/api/demo/evidence/route.ts", import.meta.url), "utf8");
+
+  assert.match(workspace, /View instructor snapshot/);
+  assert.match(workspace, /Resume as learner/);
+  assert.match(workspace, /New empty run/);
+  assert.match(component, /Loading the saved run from the database/);
+  assert.match(component, /Read-only saved run/);
+  assert.match(component, /Saving your work/);
+  assert.match(runRoute, /matchesLearnerCapability/);
+  assert.match(draftRoute, /matchesLearnerCapability/);
+  assert.match(workspaceRoute, /isDemoWorkspaceAuthorized/);
+  assert.match(evidenceRoute, /isDemoWorkspaceAuthorized/);
+  assert.doesNotMatch(component, /onInstructorSample/);
 });
 
 test("each live demo run is isolated and separates readable instructions from protected work", () => {
@@ -139,7 +190,7 @@ test("each live demo run is isolated and separates readable instructions from pr
   assert.doesNotMatch(startRoute, /has selected the New York City subway/);
   assert.match(startRoute, /has not necessarily selected a system/);
   assert.match(startRoute, /stance: "mentor"/);
-  assert.match(startRoute, /sessionPurpose: "after_class"/);
+  assert.match(startRoute, /sessionPurpose: "assignment_support"/);
   assert.match(startRoute, /01-Graf-agent-based-models\.txt/);
   assert.match(startRoute, /02-Genone-Fost-complex-systems\.txt/);
   assert.match(startRoute, /03-McAllister-levels-of-analysis\.txt/);
@@ -184,6 +235,18 @@ test("demo views and the assignment panel participate in browser history", () =>
   assert.match(component, /searchParams\.set\("panel", "assignment"\)/);
 });
 
+test("a direct learner URL or reload reconnects instead of remaining on the loading state", () => {
+  const component = readFileSync(
+    new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(component, /view === "learner"/);
+  assert.match(component, /connectionMode === "starting"/);
+  assert.match(component, /!started\.current/);
+  assert.match(component, /void prepareLiveSession\(\)/);
+});
+
 test("the demo is neutrally branded and renders skill hashtags in a consistent blue", () => {
   const component = readFileSync(
     new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
@@ -222,14 +285,28 @@ test("the live learner start routes foundational needs and keeps demo-only probe
   assert.match(component, /Help me understand the assignment/);
   assert.match(component, /Explain the key concepts and skills/);
   assert.match(component, /Help me choose or check a system/);
-  assert.match(component, /I have an idea or draft to discuss/);
+  assert.match(component, /I have an idea to test/);
+  assert.match(component, /I have work to review/);
   assert.match(component, /Open the full assignment/);
   assert.match(component, /Not selected yet/);
   assert.doesNotMatch(component, /Share the example learner’s first attempt/);
-  assert.match(component, /Optional stress tests/);
-  assert.match(openingRoute, /const DEMO_OPENING/);
-  assert.match(openingRoute, /Where would you like to begin\?/);
+  assert.match(openingRoute, /DEMO_OPENING_MESSAGE/);
   assert.doesNotMatch(openingRoute, /messages\.create/);
+});
+
+test("the demo uses a two-view switcher and removes the colleague reflection screen", () => {
+  const component = readFileSync(
+    new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(component, /function ViewSwitcher/);
+  assert.match(component, /Current view/);
+  assert.match(component, /Student experience/);
+  assert.equal(component.match(/View the instructor snapshot/g)?.length, 1);
+  assert.doesNotMatch(component, /function ReviewerView/);
+  assert.doesNotMatch(component, /Reflect as colleague/);
+  assert.match(component, /requestedView === "reviewer"[\s\S]*?"instructor"/);
 });
 
 test("the demo uses the original waiting animation and context-neutral learner language", () => {
@@ -245,15 +322,50 @@ test("the demo uses the original waiting animation and context-neutral learner l
   assert.match(component, /import \{ TypingIndicator \}/);
   assert.match(component, /<TypingIndicator \/>/);
   assert.doesNotMatch(component, /considering your reasoning/i);
-  assert.match(
-    component,
-    /setMessages\(\[\s*\{ id: messageId\(\), role: "assistant", content: openingData\.opening \},\s*\]\);\s*setConnectionMode\("live"\)/
-  );
+  assert.match(component, /content: DEMO_OPENING_MESSAGE/);
+  assert.match(component, /Connecting the live session/);
   assert.match(component, /Ask a question, share an idea, or paste something you want to discuss/);
   assert.match(component, /I’m new to this\. What exactly do I need to do\?/);
   assert.match(startRoute, /LEARNER-FACING VOICE AND EXPERIENCE/);
   assert.match(startRoute, /Do not describe every contribution as "reasoning/);
   assert.match(startRoute, /thoughtful practitioner with a point of view/);
+});
+
+test("support controls persist real state without manufacturing learner evidence", () => {
+  const component = readFileSync(
+    new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
+    "utf8"
+  );
+  const chatRoute = readFileSync(
+    new URL("../src/app/api/chat/route.ts", import.meta.url),
+    "utf8"
+  );
+  const supportRoute = readFileSync(
+    new URL("../src/app/api/demo/support/route.ts", import.meta.url),
+    "utf8"
+  );
+  const evidenceRoute = readFileSync(
+    new URL("../src/app/api/demo/evidence/route.ts", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(component, /supportPreference:\s*"more"/);
+  assert.match(component, /supportMode === "independent" \? "less"/);
+  assert.match(component, /controlAction:\s*"more_support"/);
+  assert.match(component, /hideUserMessage:\s*true/);
+  assert.match(component, /Independent attempt active/);
+  assert.match(component, /Independent attempt paused/);
+  assert.match(component, /fetch\("\/api\/demo\/support"/);
+  assert.match(component, /conversationEndRef\.current\?\.scrollIntoView/);
+  assert.match(component, /Wait for the coach to finish/);
+  assert.match(chatRoute, /explicitly requested one additional rung of support/i);
+  assert.match(chatRoute, /An independent attempt is active/i);
+  assert.match(chatRoute, /persistedUserMessage = isControlTurn\s*\? null/);
+  assert.match(chatRoute, /independent_attempt_paused_for_help/);
+  assert.match(chatRoute, /more_support_requested/);
+  assert.match(supportRoute, /reduced_support_requested/);
+  assert.match(supportRoute, /supportMode: "independent"/);
+  assert.match(evidenceRoute, /supportControlEvents/);
 });
 
 test("the demo opens without a model call and reports unavailable model credits accurately", () => {
@@ -278,6 +390,7 @@ test("learner-facing demo sources use ordinary hyphens instead of em or en dashe
     "../src/app/api/demo/opening/route.ts",
     "../src/app/api/demo/start/route.ts",
     "../src/lib/demo/complex-systems-demo.ts",
+    "../src/lib/demo/instructor-snapshot-fixture.ts",
     "../src/lib/system-prompt.ts",
     "../src/lib/report-generator.ts",
     "../src/lib/teaching-brief-export.ts",

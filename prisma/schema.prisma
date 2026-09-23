@@ -29,6 +29,8 @@ model Session {
   planningVersion             String                       @default("planning-1.0.0")
   learnerPreviewCheckedAt     DateTime?
   ownerClerkUserId            String?
+  demoAssignmentKey           String?
+  demoRubricVersion           String                       @default("systems-society-1")
   readings                    Reading[]
   assessments                 Assessment[]
   checkpoints                 Checkpoint[]
@@ -43,6 +45,9 @@ model Session {
   instructorAccess            SessionInstructor[]
   protectedAuditEvents        ProtectedAssessmentAudit[]
   facilitationRecommendations FacilitationRecommendation[]
+  modelUsageEvents            ModelUsageEvent[]
+
+  @@index([demoAssignmentKey])
 }
 
 model SessionInstructor {
@@ -121,6 +126,8 @@ model StudentSession {
   sessionId                      String
   studentName                    String
   softRevisitQueue               String                     @default("[]")
+  supportMode                    String                     @default("adaptive")
+  supportRung                    Int                        @default(1)
   startedAt                      DateTime                   @default(now())
   endedAt                        DateTime?
   sessionSummary                 String?
@@ -132,6 +139,14 @@ model StudentSession {
   summaryContested               Boolean                    @default(false)
   reflectionSubmittedAt          DateTime?
   accessTokenHash                String?                    @unique
+  demoLabel                      String?
+  demoIsFixture                  Boolean                    @default(false)
+  demoOwnerRun                   Boolean                    @default(false)
+  demoPinned                     Boolean                    @default(false)
+  demoDraftContent               String                     @default("")
+  demoDraftQuestion              String                     @default("")
+  demoDraftSavedAt               DateTime?
+  demoSelectedSystem             String?
   messages                       Message[]
   misconceptions                 Misconception[]
   confidenceChecks               ConfidenceCheck[]
@@ -142,9 +157,117 @@ model StudentSession {
   evidenceSignals                EvidenceSignal[]
   tutorGroundings                TutorGrounding[]
   protectedAudits                ProtectedAssessmentAudit[]
+  supportControlEvents           SupportControlEvent[]
+  workVersions                   StudentWorkVersion[]
+  submissions                    StudentSubmission[]
+  finalAssessments               FinalSkillAssessment[]
+  instructorCheckIns             InstructorCheckIn[]
+  progressReviews                LearnerProgressReview[]
+  modelUsageEvents               ModelUsageEvent[]
   session                        Session                    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId])
+}
+
+model SupportControlEvent {
+  id               String         @id @default(cuid())
+  studentSessionId String
+  studentSession   StudentSession @relation(fields: [studentSessionId], references: [id], onDelete: Cascade)
+  action           String
+  fromMode         String
+  toMode           String
+  fromRung         Int
+  toRung           Int
+  reason           String?
+  createdAt        DateTime       @default(now())
+
+  @@index([studentSessionId, createdAt])
+}
+
+model StudentWorkVersion {
+  id                    String         @id @default(cuid())
+  studentSessionId      String
+  studentSession        StudentSession @relation(fields: [studentSessionId], references: [id], onDelete: Cascade)
+  versionNumber         Int
+  content               String
+  focusQuestion         String
+  createdAt             DateTime       @default(now())
+  feedbackStrength      String?
+  feedbackGap           String?
+  feedbackNextMove      String?
+  feedbackEvidenceQuote String?
+  feedbackCriterion     String?
+  reviewedAt            DateTime?
+  revisionReason        String?
+
+  @@unique([studentSessionId, versionNumber])
+  @@index([studentSessionId, createdAt])
+}
+
+model StudentSubmission {
+  id               String         @id @default(cuid())
+  studentSessionId String
+  studentSession   StudentSession @relation(fields: [studentSessionId], references: [id], onDelete: Cascade)
+  versionNumber    Int
+  content          String
+  reflection       String
+  sourceWorkId     String?
+  submittedAt      DateTime       @default(now())
+  assessments     FinalSkillAssessment[]
+
+  @@unique([studentSessionId, versionNumber])
+  @@index([studentSessionId, submittedAt])
+}
+
+model FinalSkillAssessment {
+  id               String            @id @default(cuid())
+  studentSessionId String
+  studentSession   StudentSession    @relation(fields: [studentSessionId], references: [id], onDelete: Cascade)
+  submissionId     String
+  submission       StudentSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  learningOutcome  String
+  proposedStatus   String
+  rationale        String
+  evidenceQuote    String?
+  limitation       String
+  decision         String            @default("pending")
+  decidedStatus    String?
+  decisionNote     String?
+  decidedAt        DateTime?
+  createdAt        DateTime          @default(now())
+
+  @@unique([submissionId, learningOutcome])
+  @@index([studentSessionId, createdAt])
+}
+
+model InstructorCheckIn {
+  id               String         @id @default(cuid())
+  studentSessionId String
+  studentSession   StudentSession @relation(fields: [studentSessionId], references: [id], onDelete: Cascade)
+  action           String
+  note             String?
+  createdAt        DateTime       @default(now())
+
+  @@index([studentSessionId, createdAt])
+}
+
+model LearnerProgressReview {
+  id                   String         @id @default(cuid())
+  studentSessionId     String
+  studentSession       StudentSession @relation(fields: [studentSessionId], references: [id], onDelete: Cascade)
+  anchorMessageId      String
+  learnerContributions Int
+  kind                 String
+  whatIsWorking        String?
+  needsAttention       String?
+  nextMove             String
+  criterion            String?
+  evidenceExchange     Int?
+  evidenceExcerpt      String?
+  supportContext       String?
+  createdAt            DateTime       @default(now())
+
+  @@index([studentSessionId, createdAt])
 }
 
 model LOAssessment {
@@ -155,12 +278,13 @@ model LOAssessment {
   status           String
   confidence       String
   evidenceSummary  String?
+  opportunity      String         @default("unknown")
+  applicationObserved Boolean?
   processMetrics   String?
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
-  @@unique([studentSessionId, learningOutcome])
-  @@index([studentSessionId])
+  @@index([studentSessionId, learningOutcome, createdAt])
 }
 
 model Message {
@@ -169,6 +293,7 @@ model Message {
   role                   String // "user" | "assistant"
   content                String
   topicThread            String? // AI-classified topic label
+  workVersionId          String? // Reviewed draft supplied as context for this turn
   attemptNumber          Int? // null for assistant messages
   isGenuineAttempt       Boolean? // null for assistant or comprehension
   mode                   String? // "comprehension" | "socratic" | null
@@ -186,8 +311,37 @@ model Message {
   evidenceCitations      EvidenceCitation[]
   tutorGrounding         TutorGrounding?
   protectedAuditEvents   ProtectedAssessmentAudit[]
+  modelUsageEvents       ModelUsageEvent[]
 
   @@index([studentSessionId])
+}
+
+model ModelUsageEvent {
+  id                       String          @id @default(cuid())
+  sessionId                String
+  session                  Session         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentSessionId         String?
+  studentSession           StudentSession? @relation(fields: [studentSessionId], references: [id], onDelete: Cascade)
+  messageId                String?
+  message                  Message?        @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  operation                String
+  model                    String
+  retryModel               String?
+  inputTokens              Int             @default(0)
+  cacheCreationInputTokens Int             @default(0)
+  cacheReadInputTokens     Int             @default(0)
+  outputTokens             Int             @default(0)
+  thinkingTokens           Int             @default(0)
+  latencyMs                Int
+  timeToFirstTextMs        Int?
+  retryCount               Int             @default(0)
+  stopReason               String?
+  estimatedCostUsd         Float           @default(0)
+  pricingVersion           String
+  createdAt                DateTime        @default(now())
+
+  @@index([sessionId, createdAt])
+  @@index([studentSessionId, createdAt])
 }
 
 model TutorGrounding {

@@ -1,5 +1,6 @@
-import { generateText } from "ai";
+import { generateText, Output } from "ai";
 import { anthropic } from "@ai-sdk/anthropic";
+import { z } from "zod";
 import { prisma } from "./db";
 import { MODEL_PRIMARY } from "./models";
 import {
@@ -10,39 +11,56 @@ import {
 import { ensureNormalizedEvidenceDefinitions } from "./evidence-definitions";
 import { refreshFacilitationRecommendations } from "./facilitation";
 import { redactInternalIdentifiers } from "./report-presentation";
-const VALID_LO_STATUSES = [
-  "0_no_submission",
-  "1_beginning",
-  "2_developing",
-  "3_proficient",
-  "4_advanced",
-] as const;
+import { recordModelUsage } from "./model-usage";
+import {
+  VALID_OUTCOME_CONFIDENCE,
+  VALID_OUTCOME_STATUSES,
+  validateCompleteOutcomeAssessments,
+} from "./outcome-assessment";
 
-const VALID_LO_CONFIDENCE = ["low", "medium", "high"] as const;
+const instructorReportOutputSchema = z.object({
+  brief: z.string().min(1),
+  assessments: z.array(
+    z.object({
+      studentSessionId: z.string().min(1),
+      learningOutcome: z.string().min(1),
+      status: z.enum(VALID_OUTCOME_STATUSES),
+      confidence: z.enum(VALID_OUTCOME_CONFIDENCE),
+      evidenceSummary: z.string().min(1),
+    })
+  ),
+});
 
 const LO_ASSESSMENT_RULES = `
 LEARNING OUTCOME EVIDENCE
 - Review each student's observed engagement against each outcome formatively.
-- After the main brief, emit one tag per student per learning outcome using this exact format:
-[LO_ASSESSMENT: student session id | learning outcome text | status | confidence | evidence summary]
-- Do not use the pipe character inside the evidence summary.
+- Return exactly one assessment object for every student and every configured learning outcome in the structured assessments array.
+- Use the supplied student session id and the configured learning outcome text exactly.
 
-For each learning outcome evidence tag:
-- status must be exactly one of: 0_no_submission, 1_beginning, 2_developing, 3_proficient, 4_advanced
+For each learning outcome assessment:
+- status must be exactly one of: not_evidenced, 0_no_submission, 1_beginning, 2_developing, 3_approaching, 4_proficient, 5_advanced
 - confidence must be one of: low, medium, high
 - evidence summary should be 2-4 short sentences with exchange references, brief quotes under 20 words, and question-type cues where possible
 
 RUBRIC RATING RULES:
 Use this exact rubric to determine the status value:
+not_evidenced - No fair opportunity: The conversation did not ask the learner to demonstrate this outcome, or only the AI coach mentioned it. Do not infer inability from absence.
 0_no_submission - No submission: No evidence of engagement.
 1_beginning - Beginning: Does not apply the skill or concept when prompted, or does so mostly/entirely inaccurately.
 2_developing - Developing: Recalls or uses the skill/concept only somewhat accurately, or fails to address relevant problems/goals.
-3_proficient - Proficient: Accurately/effectively uses the skill/concept in a way that addresses relevant problems/goals.
-4_advanced - Advanced: Accurately/effectively uses the skill/concept addressing problems/goals AND demonstrates deep grasp by analyzing, explaining, or justifying application appropriately contextually.
+3_approaching - Approaching: Applies the skill plausibly but incompletely, inconsistently, or without sufficient justification.
+4_proficient - Proficient: Accurately and effectively applies the skill to the relevant problem and explains the important choices.
+5_advanced - Advanced: Demonstrates deep, flexible judgment by justifying the approach, testing alternatives, addressing limitations, or transferring the skill to a changed context.
 
 CRITICAL RATING RULES
-- 0_no_submission or 1_beginning is always valid if evidence is lacking. Do not force a stronger rating.
-- Require at least two distinct question-type opportunities before rating 3_proficient or 4_advanced.
+- Judge only learner-authored contributions. AI explanations, suggestions, questions, and examples are context, not evidence that the learner can perform the outcome.
+- A learner's request for clarification or expression of uncertainty is not a successful demonstration of the outcome. It may establish a useful question or evidence need, but the rating must come from the learner's subsequent attempt.
+- Use not_evidenced when there was no fair, relevant opportunity. Use 0_no_submission only when a fair prompt was presented and the learner did not attempt it.
+- Do not lower a rating because a topic was absent from an unrelated exchange.
+- Require at least two substantive learner contributions relevant to the outcome before rating 4_proficient or 5_advanced.
+- A reduced-support attempt in the same task is evidence of immediate performance under reduced support, not transfer or durable independence.
+- Require a meaningfully changed context or later recurrence before using transfer, generalized, independent, mastered, or durable language.
+- Require a reduced-support changed-context opportunity before rating 5_advanced.
 - Evaluate text grounding and reasoning quality, not polish or vocabulary.
 - If unresolved high-severity misconceptions remain on a topic related to the learning outcome, the maximum rating is 2_developing.
 - These assessments are formative and instructor-facing, not summative records.`;
@@ -101,6 +119,20 @@ IMPORTANT: Format as a structured list, one topic per line:
       nextStepsInstruction: "For each fragile area, suggest what the instructor should do BEFORE THE NEXT CLASS to reinforce it. Frame as 'For homework, ask students to...' or 'In the next session, start by...' Leverage spacing - suggest revisiting fragile topics after a delay.",
       perStudentInstruction: "For each student: 2-3 sentences on what they consolidated, their key takeaway, and what the instructor should follow up on. Note gaps between student confidence and actual understanding.",
     },
+    assignment_support: {
+      overallFrame: "This is an ONGOING ASSIGNMENT-SUPPORT conversation. Help the instructor understand the learner's current position, the most important evidence available, the main unresolved difficulty, and whether human intervention is needed now. Do not frame same-context work as transfer, mastery, or durable independence.",
+      heatmapTitle: "ASSIGNMENT EVIDENCE MAP",
+      heatmapInstruction: `Classify the available evidence for each major outcome as GREEN (a strong learner-authored performance is visible in this conversation), YELLOW (some relevant performance is visible but remains incomplete or supported), or GREY (no fair opportunity or no learner-authored application yet).
+Write one sentence identifying the most important unresolved evidence need.
+IMPORTANT: Format as a structured list, one outcome per line:
+- **Outcome name**: [GREEN] Brief explanation
+- **Outcome name**: [YELLOW] Brief explanation
+- **Outcome name**: [GREY] Brief explanation`,
+      strengthsSectionTitle: "WHAT THE LEARNER HAS SHOWN",
+      gapsSectionTitle: "WHAT REMAINS UNRESOLVED",
+      nextStepsInstruction: "Recommend the smallest useful next evidence opportunity. State explicitly when the AI can continue without instructor intervention. Recommend a human check-in only when the learner appears persistently stuck, disengaged, or unable to progress after proportionate support.",
+      perStudentInstruction: "For each learner: state the current assignment position, the strongest learner-authored evidence, the main unresolved difficulty, and whether instructor intervention is needed now. Do not claim mastery, independence, confidence calibration, or transfer unless the supplied records directly establish it.",
+    },
     after_class: {
       overallFrame: "This was an AFTER-CLASS session focused on far transfer and application depth. Help the instructor assess whether students can apply concepts flexibly in novel contexts, not just recall them.",
       heatmapTitle: "TRANSFER EVIDENCE MAP",
@@ -156,7 +188,7 @@ ${LO_ASSESSMENT_RULES}
 INSTRUCTOR REVIEW STATUS
 - Summarize how many consequential signals are provisional, approved, revised, rejected, or superseded.
 - Never present an unreviewed signal as an instructor-confirmed finding.
-- Never include student session IDs, database IDs, or other internal identifiers in the prose. Internal IDs may appear only inside the machine-readable LO assessment tags.
+- Never include student session IDs, database IDs, or other internal identifiers in the prose. Internal IDs may appear only in the structured assessments field.
 
 AI AND FORMATIVE-USE DISCLAIMER
 - State that the narrative is AI-generated from observed dialogue, is incomplete by design, and requires instructor review.
@@ -172,7 +204,7 @@ FACILITATION AUTHORITY
 - Do not invent, change, or escalate a facilitation mode. Explain only the supplied recommendation and its evidence.
 - The instructor decides whether to accept, modify, reject, or use any recommendation.
 
-Under 900 words total for the main brief. Keep the LO tags separate from the prose.
+Under 900 words total for the main brief. Keep outcome assessments in the structured assessments field, separate from the prose.
 
 IMPORTANT: Use the section headers exactly as written above. The heatmap section must be titled "${framing.heatmapTitle}". Format heatmap entries as: - **Topic**: [GREEN/YELLOW/RED] explanation`;
 }
@@ -184,49 +216,6 @@ function normalizeLearningOutcomes(rawValue: string | null | undefined): string[
     .split("\n")
     .map((item) => item.trim())
     .filter(Boolean);
-}
-
-function normalizeForMatch(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/^[\d\-*.()\s]+/, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function findMatchingLearningOutcome(
-  candidate: string,
-  learningOutcomes: string[]
-): string | null {
-  const normalizedCandidate = normalizeForMatch(candidate);
-  if (!normalizedCandidate) return null;
-
-  for (const learningOutcome of learningOutcomes) {
-    const normalizedOutcome = normalizeForMatch(learningOutcome);
-    if (
-      normalizedOutcome.includes(normalizedCandidate.slice(0, 30)) ||
-      normalizedCandidate.includes(normalizedOutcome.slice(0, 30))
-    ) {
-      return learningOutcome;
-    }
-  }
-
-  return null;
-}
-
-function extractLOAssessmentTags(reportText: string) {
-  return Array.from(
-    reportText.matchAll(
-      /\[LO_ASSESSMENT:\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(\w+)\s*\|\s*(\w+)\s*\|\s*(.+?)\]/g
-    )
-  );
-}
-
-function stripLOAssessmentTags(reportText: string): string {
-  return reportText.replace(
-    /\n?\[LO_ASSESSMENT:\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(\w+)\s*\|\s*(\w+)\s*\|\s*(.+?)\]/g,
-    ""
-  ).trim();
 }
 
 export async function generateInstructorReport(sessionId: string) {
@@ -242,6 +231,7 @@ export async function generateInstructorReport(sessionId: string) {
           confidenceChecks: true,
           topicMastery: true,
           studentCheckpoints: true,
+          supportControlEvents: { orderBy: { createdAt: "asc" } },
         },
       },
       readings: true,
@@ -298,6 +288,15 @@ export async function generateInstructorReport(sessionId: string) {
     totalExchanges += exchanges;
     transcriptData += `--- STUDENT: ${student.studentName} (Session ID: ${student.id}, Exchanges: ${exchanges}) ---\n`;
 
+    if (student.supportControlEvents.length > 0) {
+      transcriptData += "Support conditions:\n";
+      student.supportControlEvents.forEach((event) => {
+        transcriptData += `- ${event.action}: ${event.fromMode} to ${event.toMode}. ${event.reason || "No additional reason recorded."}\n`;
+      });
+      transcriptData +=
+        "A completed reduced-support attempt in this same assignment is not, by itself, transfer or durable independence.\n";
+    }
+
     if (student.reflectionSubmittedAt) {
       transcriptData += "Learner reflection (learner-authored; do not treat as verified evidence):\n";
       if (student.reflectionChangedThinking) transcriptData += `- Changed thinking: ${student.reflectionChangedThinking}\n`;
@@ -311,7 +310,7 @@ export async function generateInstructorReport(sessionId: string) {
     if (student.confidenceChecks.length > 0) {
       transcriptData += `Confidence ratings: ${student.confidenceChecks
         .map(
-          (check: any) =>
+          (check) =>
             `[${check.topicThread}: ${check.rating}, probeAsked=${check.probeAsked}, probeResult=${check.probeResult || "pending"}]`
         )
         .join(", ")}\n`;
@@ -319,14 +318,14 @@ export async function generateInstructorReport(sessionId: string) {
 
     if (student.misconceptions.length > 0) {
       transcriptData += "Misconceptions:\n";
-      student.misconceptions.forEach((misconception: any) => {
+      student.misconceptions.forEach((misconception) => {
         transcriptData += `- Topic: ${misconception.topicThread} | Gap: ${misconception.description} | Severity: ${misconception.severity} | Quote: "${misconception.studentMessage}" | Resolved: ${misconception.resolved} | Persistently unresolved: ${misconception.persistentlyUnresolved}\n`;
         totalMisconceptions += 1;
       });
     }
 
     const directAnswers = student.messages.filter(
-      (message: any) =>
+      (message) =>
         message.role === "assistant" &&
         message.mode === "socratic" &&
         (message.attemptNumber ?? 0) >= 3
@@ -337,40 +336,40 @@ export async function generateInstructorReport(sessionId: string) {
     }
 
     const questionTypeCounts = student.messages
-      .filter((message: any) => message.role === "assistant" && message.questionType)
-      .reduce((acc: any, message: any) => {
+      .filter((message) => message.role === "assistant" && message.questionType)
+      .reduce<Record<string, number>>((acc, message) => {
         acc[message.questionType!] = (acc[message.questionType!] || 0) + 1;
         return acc;
       }, {} as Record<string, number>);
     const feedbackCounts = student.messages
-      .filter((message: any) => message.role === "assistant" && message.feedbackType)
-      .reduce((acc: any, message: any) => {
+      .filter((message) => message.role === "assistant" && message.feedbackType)
+      .reduce<Record<string, number>>((acc, message) => {
         acc[message.feedbackType!] = (acc[message.feedbackType!] || 0) + 1;
         return acc;
       }, {} as Record<string, number>);
 
     transcriptData += `Topics engaged: ${Array.from(
-      new Set(student.messages.map((message: any) => message.topicThread).filter(Boolean))
+      new Set(student.messages.map((message) => message.topicThread).filter(Boolean))
     ).join(", ")}\n`;
     transcriptData += `Question types used: ${JSON.stringify(questionTypeCounts)}\n`;
     transcriptData += `Feedback breakdown: ${JSON.stringify(feedbackCounts)}\n`;
 
     if (student.topicMastery.length > 0) {
       transcriptData += "Topic evidence:\n";
-      student.topicMastery.forEach((mastery: any) => {
+      student.topicMastery.forEach((mastery) => {
         transcriptData += `- ${mastery.topicThread}: ${mastery.status} (criteria: ${mastery.criteriamet}, rung: ${mastery.hintLadderRung})\n`;
       });
     }
 
     if (student.studentCheckpoints.length > 0) {
       transcriptData += "Checkpoint coverage:\n";
-      student.studentCheckpoints.forEach((checkpoint: any) => {
+      student.studentCheckpoints.forEach((checkpoint) => {
         transcriptData += `- ${checkpoint.checkpointId}: ${checkpoint.status} (turnsSpent: ${checkpoint.turnsSpent})\n`;
       });
     }
 
     transcriptData += "Transcript excerpt log:\n";
-    student.messages.forEach((message: any, index: any) => {
+    student.messages.forEach((message, index) => {
       const exchangeNumber =
         message.role === "assistant" ? Math.ceil((index + 1) / 2) : Math.ceil((index + 1) / 2);
       transcriptData += `[Exchange ${exchangeNumber}] ${message.role.toUpperCase()}: ${message.content}\n`;
@@ -379,19 +378,30 @@ export async function generateInstructorReport(sessionId: string) {
     transcriptData += "\n";
   }
 
-  const prompt =
-    learningOutcomes.length > 0
-      ? `Analyze the following session data and generate the instructor teaching brief. Include LO evidence tags for each student using the required tag format.\n\n${transcriptData}`
-      : `Analyze the following session data and generate the instructor teaching brief.\n\n${transcriptData}`;
+  const prompt = `Analyze the following session data. Return the instructor teaching brief in the structured brief field and the complete student-by-outcome assessment matrix in the structured assessments field.\n\n${transcriptData}`;
 
-  const { text } = await generateText({
+  const reportStartedAt = Date.now();
+  const generation = await generateText({
     model: anthropic(MODEL_PRIMARY),
     system: buildReportSystemPrompt(session.sessionPurpose ?? "pre_class"),
     prompt,
+    output: Output.object({
+      schema: instructorReportOutputSchema,
+      name: "instructorTeachingBrief",
+      description:
+        "A concise instructor brief plus one complete formative assessment for every learner and configured outcome.",
+    }),
+    maxOutputTokens: 4096,
+    providerOptions: {
+      anthropic: {
+        thinking: { type: "adaptive", display: "omitted" },
+        effort: "low",
+      },
+    },
   });
-
-  const assessmentMatches = extractLOAssessmentTags(text);
-  const cleanReportText = redactInternalIdentifiers(stripLOAssessmentTags(text)).replace(
+  const { usage, finishReason } = generation;
+  const generated = generation.output;
+  const cleanReportText = redactInternalIdentifiers(generated.brief).replace(
     /[\u2014\u2013]/g,
     "-"
   );
@@ -401,72 +411,67 @@ export async function generateInstructorReport(sessionId: string) {
     misconceptions: totalMisconceptions,
     directAnswers: totalDirectAnswers,
     studentsCount: session.studentSessions.length,
+    learnerContributions: session.studentSessions.reduce(
+      (total, student) =>
+        total + student.messages.filter((message) => message.role === "user").length,
+      0
+    ),
+    messageCount: session.studentSessions.reduce(
+      (total, student) => total + student.messages.length,
+      0
+    ),
   };
   const stats = JSON.stringify(statsObject);
 
   if (learningOutcomes.length > 0) {
     const studentSessionMap = new Map(
-      session.studentSessions.map((student: any) => [student.id, student])
+      session.studentSessions.map((student) => [student.id, student] as const)
     );
-
-    await prisma.lOAssessment.deleteMany({
-      where: {
-        studentSession: {
-          sessionId,
-        },
-      },
+    const assessments = validateCompleteOutcomeAssessments({
+      assessments: generated.assessments,
+      studentSessionIds: session.studentSessions.map((student) => student.id),
+      learningOutcomes,
     });
 
-    for (const match of assessmentMatches) {
-      const studentSessionId = match[1]?.trim() ?? "";
-      const loText = match[2]?.trim() ?? "";
-      const status = match[3]?.trim().toLowerCase() ?? "";
-      const confidence = match[4]?.trim().toLowerCase() ?? "";
-      const evidenceSummary =
-        match[5]?.trim().replace(/[\u2014\u2013]/g, "-") ?? null;
-
-      if (
-        !VALID_LO_STATUSES.includes(status as (typeof VALID_LO_STATUSES)[number]) ||
-        !VALID_LO_CONFIDENCE.includes(
-          confidence as (typeof VALID_LO_CONFIDENCE)[number]
-        )
-      ) {
-        continue;
-      }
-
-      const student = studentSessionMap.get(studentSessionId) as any;
-      if (!student) continue;
-
-      const matchingLearningOutcome = findMatchingLearningOutcome(
-        loText,
-        learningOutcomes
-      );
-      if (!matchingLearningOutcome) continue;
-
-      const processMetrics = {
-        hintRungs: Math.max(
-          0,
-          ...student.topicMastery.map((item: any) => item.hintLadderRung)
-        ),
-        misconceptionCount: student.misconceptions.length,
-        misconceptionsResolved: student.misconceptions.filter((item: any) => item.resolved)
-          .length,
-        checkpointsAddressed: student.studentCheckpoints.filter(
-          (item: any) => item.status !== "unseen"
-        ).length,
-      };
-
-      await prisma.lOAssessment.create({
-        data: {
-          studentSessionId: student.id,
-          learningOutcome: matchingLearningOutcome,
-          status,
-          confidence,
-          evidenceSummary,
-          processMetrics: JSON.stringify(processMetrics),
-        },
+    await prisma.$transaction(async (transaction) => {
+      await transaction.lOAssessment.deleteMany({
+        where: { studentSession: { sessionId } },
       });
-    }
+
+      for (const assessment of assessments) {
+        const student = studentSessionMap.get(assessment.studentSessionId);
+        if (!student) {
+          throw new Error("Validated outcome assessment referred to an unknown learner session.");
+        }
+        const processMetrics = {
+          hintRungs: Math.max(
+            0,
+            ...student.topicMastery.map((item) => item.hintLadderRung)
+          ),
+          misconceptionCount: student.misconceptions.length,
+          misconceptionsResolved: student.misconceptions.filter(
+            (item) => item.resolved
+          ).length,
+          checkpointsAddressed: student.studentCheckpoints.filter(
+            (item) => item.status !== "unseen"
+          ).length,
+        };
+
+        await transaction.lOAssessment.create({
+          data: {
+            studentSessionId: student.id,
+            learningOutcome: assessment.learningOutcome,
+            status: assessment.status,
+            confidence: assessment.confidence,
+            evidenceSummary: assessment.evidenceSummary.replace(
+              /[\u2014\u2013]/g,
+              "-"
+            ),
+            processMetrics: JSON.stringify(processMetrics),
+          },
+        });
+      }
+    });
   }
 
   await refreshFacilitationRecommendations(sessionId);
@@ -490,6 +495,23 @@ export async function generateInstructorReport(sessionId: string) {
       reviewStateSummary: structuredBrief.instructorReview.state,
       generatedAt,
     },
+  });
+
+  await recordModelUsage({
+    sessionId,
+    studentSessionId:
+      session.studentSessions.length === 1 ? session.studentSessions[0].id : null,
+    operation: "instructor_report",
+    model: MODEL_PRIMARY,
+    usage: {
+      inputTokens: usage.inputTokens ?? 0,
+      cacheCreationInputTokens: usage.inputTokenDetails.cacheWriteTokens ?? 0,
+      cacheReadInputTokens: usage.inputTokenDetails.cacheReadTokens ?? 0,
+      outputTokens: usage.outputTokens ?? 0,
+      thinkingTokens: usage.outputTokenDetails.reasoningTokens ?? 0,
+    },
+    latencyMs: Date.now() - reportStartedAt,
+    stopReason: finishReason,
   });
 
   return report;

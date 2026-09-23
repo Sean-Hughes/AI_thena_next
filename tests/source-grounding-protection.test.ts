@@ -96,6 +96,14 @@ test("unsupported responses are natural and technical citations stay private", (
   assert.doesNotMatch(buildUnsupportedSourceResponse(), /passage|filename|Source:/i);
 });
 
+test("unsupported imperative requests do not receive a claim-oriented fallback", () => {
+  const response = buildUnsupportedSourceResponse(
+    "For the next step, give me a related question with less support."
+  );
+  assert.match(response, /do not have enough verified course material/i);
+  assert.doesNotMatch(response, /What claim are you trying to establish/i);
+});
+
 test("answer extraction is blocked without reproducing protected content", () => {
   const protectedText = "Final exam answer: The launch decision is option C because demand is inelastic.";
   const decision = assessProtectedRequest(

@@ -7,18 +7,9 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 function getRemoteDatabaseUrl(): string | undefined {
-  if (process.env.AI_THENA_USE_LOCAL_DATABASE === "1") {
-    return undefined;
-  }
-  if (process.env.TURSO_DATABASE_URL) {
-    return process.env.TURSO_DATABASE_URL;
-  }
-
-  if (process.env.DATABASE_URL?.startsWith("libsql://")) {
-    return process.env.DATABASE_URL;
-  }
-
-  return undefined;
+  // The copied app uses dedicated variable names so importing the original
+  // deployment's environment can never connect this version to its database.
+  return process.env.AI_THENA_NEXT_TURSO_DATABASE_URL || undefined;
 }
 
 function isHostedProductionEnvironment() {
@@ -26,11 +17,7 @@ function isHostedProductionEnvironment() {
 }
 
 function getLocalDatabasePath() {
-  const configured =
-    process.env.LOCAL_DATABASE_URL ||
-    (process.env.DATABASE_URL?.startsWith("file:")
-      ? process.env.DATABASE_URL
-      : "file:./prisma/dev.db");
+  const configured = process.env.AI_THENA_NEXT_LOCAL_DATABASE_URL || "file:./next.db";
   return configured.replace(/^file:/, "");
 }
 
@@ -63,6 +50,8 @@ CREATE TABLE IF NOT EXISTS "Session" (
   "planningVersion" TEXT NOT NULL DEFAULT 'planning-1.0.0',
   "learnerPreviewCheckedAt" DATETIME,
   "ownerClerkUserId" TEXT
+  ,"demoAssignmentKey" TEXT
+  ,"demoRubricVersion" TEXT NOT NULL DEFAULT 'systems-society-1'
 );
 CREATE TABLE IF NOT EXISTS "Reading" (
   "id" TEXT NOT NULL PRIMARY KEY,
@@ -98,6 +87,8 @@ CREATE TABLE IF NOT EXISTS "StudentSession" (
   "sessionId" TEXT NOT NULL,
   "studentName" TEXT NOT NULL,
   "softRevisitQueue" TEXT NOT NULL DEFAULT '[]',
+  "supportMode" TEXT NOT NULL DEFAULT 'adaptive',
+  "supportRung" INTEGER NOT NULL DEFAULT 1,
   "startedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "endedAt" DATETIME,
   "sessionSummary" TEXT,
@@ -109,7 +100,99 @@ CREATE TABLE IF NOT EXISTS "StudentSession" (
   "summaryContested" BOOLEAN NOT NULL DEFAULT false,
   "reflectionSubmittedAt" DATETIME,
   "accessTokenHash" TEXT,
+  "demoLabel" TEXT,
+  "demoIsFixture" BOOLEAN NOT NULL DEFAULT false,
+  "demoOwnerRun" BOOLEAN NOT NULL DEFAULT false,
+  "demoPinned" BOOLEAN NOT NULL DEFAULT false,
+  "demoDraftContent" TEXT NOT NULL DEFAULT '',
+  "demoDraftQuestion" TEXT NOT NULL DEFAULT '',
+  "demoDraftSavedAt" DATETIME,
+  "demoSelectedSystem" TEXT,
   CONSTRAINT "StudentSession_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "Session" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE TABLE IF NOT EXISTS "SupportControlEvent" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "studentSessionId" TEXT NOT NULL,
+  "action" TEXT NOT NULL,
+  "fromMode" TEXT NOT NULL,
+  "toMode" TEXT NOT NULL,
+  "fromRung" INTEGER NOT NULL,
+  "toRung" INTEGER NOT NULL,
+  "reason" TEXT,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "SupportControlEvent_studentSessionId_fkey" FOREIGN KEY ("studentSessionId") REFERENCES "StudentSession" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE TABLE IF NOT EXISTS "StudentWorkVersion" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "studentSessionId" TEXT NOT NULL,
+  "versionNumber" INTEGER NOT NULL,
+  "content" TEXT NOT NULL,
+  "focusQuestion" TEXT NOT NULL,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "feedbackStrength" TEXT,
+  "feedbackGap" TEXT,
+  "feedbackNextMove" TEXT,
+  "feedbackEvidenceQuote" TEXT,
+  "feedbackCriterion" TEXT,
+  "reviewedAt" DATETIME,
+  "revisionReason" TEXT,
+  CONSTRAINT "StudentWorkVersion_studentSessionId_fkey" FOREIGN KEY ("studentSessionId") REFERENCES "StudentSession" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE TABLE IF NOT EXISTS "StudentSubmission" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "studentSessionId" TEXT NOT NULL,
+  "versionNumber" INTEGER NOT NULL,
+  "content" TEXT NOT NULL,
+  "reflection" TEXT NOT NULL,
+  "sourceWorkId" TEXT,
+  "submittedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "StudentSubmission_studentSessionId_fkey" FOREIGN KEY ("studentSessionId") REFERENCES "StudentSession" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "StudentSubmission_studentSessionId_versionNumber_key" ON "StudentSubmission"("studentSessionId", "versionNumber");
+CREATE INDEX IF NOT EXISTS "StudentSubmission_studentSessionId_submittedAt_idx" ON "StudentSubmission"("studentSessionId", "submittedAt");
+CREATE TABLE IF NOT EXISTS "FinalSkillAssessment" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "studentSessionId" TEXT NOT NULL,
+  "submissionId" TEXT NOT NULL,
+  "learningOutcome" TEXT NOT NULL,
+  "proposedStatus" TEXT NOT NULL,
+  "rationale" TEXT NOT NULL,
+  "evidenceQuote" TEXT,
+  "limitation" TEXT NOT NULL,
+  "decision" TEXT NOT NULL DEFAULT 'pending',
+  "decidedStatus" TEXT,
+  "decisionNote" TEXT,
+  "decidedAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "FinalSkillAssessment_studentSessionId_fkey" FOREIGN KEY ("studentSessionId") REFERENCES "StudentSession" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "FinalSkillAssessment_submissionId_fkey" FOREIGN KEY ("submissionId") REFERENCES "StudentSubmission" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "FinalSkillAssessment_submissionId_learningOutcome_key" ON "FinalSkillAssessment"("submissionId", "learningOutcome");
+CREATE INDEX IF NOT EXISTS "FinalSkillAssessment_studentSessionId_createdAt_idx" ON "FinalSkillAssessment"("studentSessionId", "createdAt");
+CREATE TABLE IF NOT EXISTS "InstructorCheckIn" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "studentSessionId" TEXT NOT NULL,
+  "action" TEXT NOT NULL,
+  "note" TEXT,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "InstructorCheckIn_studentSessionId_fkey" FOREIGN KEY ("studentSessionId") REFERENCES "StudentSession" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS "InstructorCheckIn_studentSessionId_createdAt_idx" ON "InstructorCheckIn"("studentSessionId", "createdAt");
+CREATE TABLE IF NOT EXISTS "LearnerProgressReview" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "studentSessionId" TEXT NOT NULL,
+  "anchorMessageId" TEXT NOT NULL,
+  "learnerContributions" INTEGER NOT NULL,
+  "kind" TEXT NOT NULL,
+  "whatIsWorking" TEXT,
+  "needsAttention" TEXT,
+  "nextMove" TEXT NOT NULL,
+  "criterion" TEXT,
+  "evidenceExchange" INTEGER,
+  "evidenceExcerpt" TEXT,
+  "supportContext" TEXT,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "LearnerProgressReview_studentSessionId_fkey" FOREIGN KEY ("studentSessionId") REFERENCES "StudentSession" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 CREATE TABLE IF NOT EXISTS "Message" (
   "id" TEXT NOT NULL PRIMARY KEY,
@@ -117,6 +200,7 @@ CREATE TABLE IF NOT EXISTS "Message" (
   "role" TEXT NOT NULL,
   "content" TEXT NOT NULL,
   "topicThread" TEXT,
+  "workVersionId" TEXT,
   "attemptNumber" INTEGER,
   "isGenuineAttempt" BOOLEAN,
   "mode" TEXT,
@@ -131,6 +215,30 @@ CREATE TABLE IF NOT EXISTS "Message" (
   "engagementNote" TEXT,
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "Message_studentSessionId_fkey" FOREIGN KEY ("studentSessionId") REFERENCES "StudentSession" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE TABLE IF NOT EXISTS "ModelUsageEvent" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "sessionId" TEXT NOT NULL,
+  "studentSessionId" TEXT,
+  "messageId" TEXT,
+  "operation" TEXT NOT NULL,
+  "model" TEXT NOT NULL,
+  "retryModel" TEXT,
+  "inputTokens" INTEGER NOT NULL DEFAULT 0,
+  "cacheCreationInputTokens" INTEGER NOT NULL DEFAULT 0,
+  "cacheReadInputTokens" INTEGER NOT NULL DEFAULT 0,
+  "outputTokens" INTEGER NOT NULL DEFAULT 0,
+  "thinkingTokens" INTEGER NOT NULL DEFAULT 0,
+  "latencyMs" INTEGER NOT NULL,
+  "timeToFirstTextMs" INTEGER,
+  "retryCount" INTEGER NOT NULL DEFAULT 0,
+  "stopReason" TEXT,
+  "estimatedCostUsd" REAL NOT NULL DEFAULT 0,
+  "pricingVersion" TEXT NOT NULL,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "ModelUsageEvent_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "Session" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "ModelUsageEvent_studentSessionId_fkey" FOREIGN KEY ("studentSessionId") REFERENCES "StudentSession" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "ModelUsageEvent_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "Message" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 CREATE TABLE IF NOT EXISTS "TutorGrounding" (
   "id" TEXT NOT NULL PRIMARY KEY,
@@ -247,6 +355,8 @@ CREATE TABLE IF NOT EXISTS "LOAssessment" (
   "status" TEXT NOT NULL,
   "confidence" TEXT NOT NULL,
   "evidenceSummary" TEXT,
+  "opportunity" TEXT NOT NULL DEFAULT 'unknown',
+  "applicationObserved" BOOLEAN,
   "processMetrics" TEXT,
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -473,7 +583,7 @@ CREATE INDEX IF NOT EXISTS "Checkpoint_sessionId_idx" ON "Checkpoint"("sessionId
 CREATE INDEX IF NOT EXISTS "StudentCheckpoint_studentSessionId_idx" ON "StudentCheckpoint"("studentSessionId");
 CREATE UNIQUE INDEX IF NOT EXISTS "StudentCheckpoint_studentSessionId_checkpointId_key" ON "StudentCheckpoint"("studentSessionId", "checkpointId");
 CREATE INDEX IF NOT EXISTS "LOAssessment_studentSessionId_idx" ON "LOAssessment"("studentSessionId");
-CREATE UNIQUE INDEX IF NOT EXISTS "LOAssessment_studentSessionId_learningOutcome_key" ON "LOAssessment"("studentSessionId", "learningOutcome");
+CREATE INDEX IF NOT EXISTS "LOAssessment_studentSessionId_learningOutcome_createdAt_idx" ON "LOAssessment"("studentSessionId", "learningOutcome", "createdAt");
 CREATE UNIQUE INDEX IF NOT EXISTS "TopicMastery_studentSessionId_topicThread_key" ON "TopicMastery"("studentSessionId", "topicThread");
 CREATE INDEX IF NOT EXISTS "MisconceptionOverride_sessionId_idx" ON "MisconceptionOverride"("sessionId");
 CREATE INDEX IF NOT EXISTS "TeachingRecommendation_sessionId_idx" ON "TeachingRecommendation"("sessionId");
@@ -500,9 +610,15 @@ CREATE INDEX IF NOT EXISTS "EvidenceQualification_signalId_kind_idx" ON "Evidenc
 CREATE INDEX IF NOT EXISTS "SessionInstructor_clerkUserId_idx" ON "SessionInstructor"("clerkUserId");
 CREATE UNIQUE INDEX IF NOT EXISTS "SessionInstructor_sessionId_clerkUserId_key" ON "SessionInstructor"("sessionId", "clerkUserId");
 CREATE INDEX IF NOT EXISTS "Message_studentSessionId_idx" ON "Message"("studentSessionId");
+CREATE INDEX IF NOT EXISTS "ModelUsageEvent_sessionId_createdAt_idx" ON "ModelUsageEvent"("sessionId", "createdAt");
+CREATE INDEX IF NOT EXISTS "ModelUsageEvent_studentSessionId_createdAt_idx" ON "ModelUsageEvent"("studentSessionId", "createdAt");
 CREATE INDEX IF NOT EXISTS "Misconception_studentSessionId_idx" ON "Misconception"("studentSessionId");
 CREATE INDEX IF NOT EXISTS "ConfidenceCheck_studentSessionId_idx" ON "ConfidenceCheck"("studentSessionId");
 CREATE INDEX IF NOT EXISTS "StudentSession_sessionId_idx" ON "StudentSession"("sessionId");
+CREATE INDEX IF NOT EXISTS "SupportControlEvent_studentSessionId_createdAt_idx" ON "SupportControlEvent"("studentSessionId", "createdAt");
+CREATE UNIQUE INDEX IF NOT EXISTS "StudentWorkVersion_studentSessionId_versionNumber_key" ON "StudentWorkVersion"("studentSessionId", "versionNumber");
+CREATE INDEX IF NOT EXISTS "StudentWorkVersion_studentSessionId_createdAt_idx" ON "StudentWorkVersion"("studentSessionId", "createdAt");
+CREATE INDEX IF NOT EXISTS "LearnerProgressReview_studentSessionId_createdAt_idx" ON "LearnerProgressReview"("studentSessionId", "createdAt");
 CREATE INDEX IF NOT EXISTS "Reading_sessionId_idx" ON "Reading"("sessionId");
 CREATE INDEX IF NOT EXISTS "Assessment_sessionId_idx" ON "Assessment"("sessionId");
 CREATE UNIQUE INDEX IF NOT EXISTS "TutorGrounding_messageId_key" ON "TutorGrounding"("messageId");
@@ -556,13 +672,15 @@ async function applyAdditiveSchemaChanges(
 }
 
 async function ensureTursoSchemaUpgrades(client: LibsqlClient) {
-  const [misconceptionCols, messageCols, sessionCols, studentSessionCols, reportCols, facilitationCols] = await Promise.all([
+  const [misconceptionCols, messageCols, sessionCols, studentSessionCols, reportCols, facilitationCols, workVersionCols, outcomeAssessmentCols] = await Promise.all([
     getExistingColumns(client, "Misconception"),
     getExistingColumns(client, "Message"),
     getExistingColumns(client, "Session"),
     getExistingColumns(client, "StudentSession"),
     getExistingColumns(client, "Report"),
     getExistingColumns(client, "FacilitationRecommendation"),
+    getExistingColumns(client, "StudentWorkVersion"),
+    getExistingColumns(client, "LOAssessment"),
   ]);
 
   const alters: string[] = [];
@@ -582,6 +700,21 @@ async function ensureTursoSchemaUpgrades(client: LibsqlClient) {
   }
   if (!sessionCols.has("ownerClerkUserId")) {
     alters.push('ALTER TABLE "Session" ADD COLUMN "ownerClerkUserId" TEXT');
+  }
+  if (!sessionCols.has("demoAssignmentKey")) {
+    alters.push('ALTER TABLE "Session" ADD COLUMN "demoAssignmentKey" TEXT');
+  }
+  if (!sessionCols.has("demoRubricVersion")) {
+    alters.push(`ALTER TABLE "Session" ADD COLUMN "demoRubricVersion" TEXT NOT NULL DEFAULT 'systems-society-1'`);
+  }
+  if (!workVersionCols.has("revisionReason")) {
+    alters.push('ALTER TABLE "StudentWorkVersion" ADD COLUMN "revisionReason" TEXT');
+  }
+  if (!outcomeAssessmentCols.has("opportunity")) {
+    alters.push(`ALTER TABLE "LOAssessment" ADD COLUMN "opportunity" TEXT NOT NULL DEFAULT 'unknown'`);
+  }
+  if (!outcomeAssessmentCols.has("applicationObserved")) {
+    alters.push('ALTER TABLE "LOAssessment" ADD COLUMN "applicationObserved" BOOLEAN');
   }
   const planningColumns: Array<[string, string]> = [
     ["planningOpeningQuestion", "TEXT"],
@@ -625,8 +758,36 @@ async function ensureTursoSchemaUpgrades(client: LibsqlClient) {
   if (!messageCols.has("engagementNote")) {
     alters.push('ALTER TABLE "Message" ADD COLUMN "engagementNote" TEXT');
   }
+  if (!messageCols.has("workVersionId")) {
+    alters.push('ALTER TABLE "Message" ADD COLUMN "workVersionId" TEXT');
+  }
   if (!studentSessionCols.has("accessTokenHash")) {
     alters.push('ALTER TABLE "StudentSession" ADD COLUMN "accessTokenHash" TEXT');
+  }
+  const demoWorkspaceColumns: Array<[string, string]> = [
+    ["demoLabel", "TEXT"],
+    ["demoIsFixture", "BOOLEAN NOT NULL DEFAULT false"],
+    ["demoOwnerRun", "BOOLEAN NOT NULL DEFAULT false"],
+    ["demoPinned", "BOOLEAN NOT NULL DEFAULT false"],
+    ["demoDraftContent", "TEXT NOT NULL DEFAULT ''"],
+    ["demoDraftQuestion", "TEXT NOT NULL DEFAULT ''"],
+    ["demoDraftSavedAt", "DATETIME"],
+    ["demoSelectedSystem", "TEXT"],
+  ];
+  for (const [columnName, definition] of demoWorkspaceColumns) {
+    if (!studentSessionCols.has(columnName)) {
+      alters.push(`ALTER TABLE "StudentSession" ADD COLUMN "${columnName}" ${definition}`);
+    }
+  }
+  if (!studentSessionCols.has("supportMode")) {
+    alters.push(
+      `ALTER TABLE "StudentSession" ADD COLUMN "supportMode" TEXT NOT NULL DEFAULT 'adaptive'`
+    );
+  }
+  if (!studentSessionCols.has("supportRung")) {
+    alters.push(
+      'ALTER TABLE "StudentSession" ADD COLUMN "supportRung" INTEGER NOT NULL DEFAULT 1'
+    );
   }
   const learnerReflectionColumns: Array<[string, string]> = [
     ["reflectionChangedThinking", "TEXT"],
@@ -681,6 +842,8 @@ async function ensureTursoSchemaUpgrades(client: LibsqlClient) {
   if (alters.length > 0) {
     await applyAdditiveSchemaChanges(client, alters);
   }
+  await client.execute('DROP INDEX IF EXISTS "LOAssessment_studentSessionId_learningOutcome_key"');
+  await client.execute('CREATE INDEX IF NOT EXISTS "Session_demoAssignmentKey_idx" ON "Session"("demoAssignmentKey")');
 
   await client.execute(
     `UPDATE "FacilitationRecommendation"
@@ -711,14 +874,14 @@ function createPrismaClient(): PrismaClient {
     const { PrismaLibSql } = require("@prisma/adapter-libsql");
     const adapter = new PrismaLibSql({
       url: remoteDatabaseUrl,
-      authToken: process.env.TURSO_AUTH_TOKEN,
+      authToken: process.env.AI_THENA_NEXT_TURSO_AUTH_TOKEN,
     });
     return new PrismaClient({ adapter } as never);
   }
 
   if (isHostedProductionEnvironment()) {
     const message =
-      "Production database is not configured. Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel.";
+      "This separate version needs its own database. Set AI_THENA_NEXT_TURSO_DATABASE_URL and AI_THENA_NEXT_TURSO_AUTH_TOKEN.";
     console.error(message);
     throw new Error(message);
   }
@@ -753,7 +916,7 @@ export async function ensureDatabaseReady() {
       const { createClient } = require("@libsql/client");
       const client = createClient({
         url: remoteDatabaseUrl,
-        authToken: process.env.TURSO_AUTH_TOKEN,
+        authToken: process.env.AI_THENA_NEXT_TURSO_AUTH_TOKEN,
       });
 
       await client.executeMultiple(TURSO_BOOTSTRAP_SQL);

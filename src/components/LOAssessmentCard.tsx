@@ -5,10 +5,15 @@ import type { LOAssessmentRecord } from "@/types";
 import type { TeachingBriefEvidenceMapItem } from "@/lib/teaching-brief";
 
 const statusColors: Record<string, string> = {
-  // New 0-4 Rubric
+  // Current 0-5 rubric
+  not_evidenced: "bg-[rgba(34,34,34,0.05)] text-[var(--dim-grey)]",
   "0_no_submission": "bg-[rgba(34,34,34,0.05)] text-[var(--dim-grey)]",
   "1_beginning": "bg-[rgba(223,47,38,0.08)] text-[var(--signal)]",
   "2_developing": "bg-[rgba(144,111,18,0.10)] text-[#906f12]",
+  "3_approaching": "bg-[rgba(144,111,18,0.10)] text-[#906f12]",
+  "4_proficient": "bg-[rgba(17,120,144,0.10)] text-[var(--teal)]",
+  "5_advanced": "bg-[rgba(114,133,3,0.12)] text-[var(--olive)]",
+  // Historical values
   "3_proficient": "bg-[rgba(17,120,144,0.10)] text-[var(--teal)]",
   "4_advanced": "bg-[rgba(114,133,3,0.12)] text-[var(--olive)]",
   // Legacy backups
@@ -20,12 +25,17 @@ const statusColors: Record<string, string> = {
 };
 
 const statusLabels: Record<string, string> = {
-  // New 0-4 Rubric
-  "0_no_submission": "Evidence level: 0 / 4 (No Submission)",
-  "1_beginning": "Evidence level: 1 / 4 (Beginning)",
-  "2_developing": "Evidence level: 2 / 4 (Developing)",
-  "3_proficient": "Evidence level: 3 / 4 (Proficient)",
-  "4_advanced": "Evidence level: 4 / 4 (Advanced)",
+  // Current 0-5 rubric
+  not_evidenced: "Not yet evidenced",
+  "0_no_submission": "Evidence level: 0 / 5 (No submission)",
+  "1_beginning": "Evidence level: 1 / 5 (Beginning)",
+  "2_developing": "Evidence level: 2 / 5 (Developing)",
+  "3_approaching": "Evidence level: 3 / 5 (Approaching)",
+  "4_proficient": "Evidence level: 4 / 5 (Proficient)",
+  "5_advanced": "Evidence level: 5 / 5 (Advanced)",
+  // Historical values
+  "3_proficient": "Historical level: 3 / 4 (Proficient)",
+  "4_advanced": "Historical level: 4 / 4 (Advanced)",
   // Legacy backups
   not_observed: "Not Observed",
   insufficient_evidence: "Insufficient Evidence",
@@ -95,7 +105,7 @@ export function LOAssessmentCard({
           </div>
         </div>
         <button
-          onClick={() => setExpanded((value: any) => !value)}
+          onClick={() => setExpanded((value) => !value)}
           className="rounded-md p-1 transition hover:bg-[rgba(34,34,34,0.05)]"
           aria-label="Expand evidence"
         >

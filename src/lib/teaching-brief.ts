@@ -4,7 +4,7 @@ import { getHeatmapTitle, getSessionPurposeOption } from "./session-purpose";
 import { uniqueNormalizedStrings } from "./report-presentation";
 
 export const TEACHING_BRIEF_SCHEMA_VERSION = "teaching-brief-1.1.0";
-export const TEACHING_BRIEF_PROMPT_VERSION = "teaching-brief-prompt-2.2.0";
+export const TEACHING_BRIEF_PROMPT_VERSION = "teaching-brief-prompt-2.3.0";
 
 export type EvidenceMapClassification =
   | "evidence_suggests_ready"
@@ -160,16 +160,20 @@ function normalize(value: string) {
 
 function statusScore(status: string) {
   const scores: Record<string, number | null> = {
+    not_evidenced: null,
     "0_no_submission": null,
     not_observed: null,
     "1_beginning": 1,
     emerging: 1,
     "2_developing": 2,
     insufficient_evidence: 2,
+    "3_approaching": 3,
     "3_proficient": 3,
-    meets: 3,
+    meets: 4,
+    "4_proficient": 4,
     "4_advanced": 4,
-    exceeds: 4,
+    "5_advanced": 5,
+    exceeds: 5,
   };
   return scores[status] ?? null;
 }

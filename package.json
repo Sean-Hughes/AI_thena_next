@@ -1,12 +1,12 @@
 {
-  "name": "ai_thena",
+  "name": "ai_thena_next",
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@10.33.0",
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "build": "prisma generate && next build --webpack",
     "db:push": "prisma db push",
     "start": "next start",
     "lint": "eslint",
@@ -23,7 +23,6 @@
     "@prisma/adapter-better-sqlite3": "^7.8.0",
     "@prisma/adapter-libsql": "^7.8.0",
     "@prisma/client": "^7.8.0",
-    "@sparticuz/chromium": "^149.0.0",
     "@tailwindcss/typography": "^0.5.20",
     "ai": "^6.0.208",
     "better-sqlite3": "^12.11.1",
@@ -33,11 +32,10 @@
     "next": "16.2.9",
     "pdf-parse": "^2.4.5",
     "prisma": "^7.8.0",
-    "puppeteer": "^25.1.0",
-    "puppeteer-core": "^25.1.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
-    "react-markdown": "^10.1.0"
+    "react-markdown": "^10.1.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

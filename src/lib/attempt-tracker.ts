@@ -106,7 +106,18 @@ export function parseTags(rawText: string): ParseResult {
 
   tags.isRevisitProbe = TAG_PATTERNS.softRevisit.test(rawText);
 
-  const cleanedText = rawText
+  const cleanedText = stripInternalTags(rawText).trim();
+
+  return { cleanedText, tags };
+}
+
+/**
+ * Remove tutor metadata without changing learner-facing spacing. Streaming
+ * callers use the untrimmed form so chunks can be joined without collapsing
+ * words at a chunk boundary.
+ */
+export function stripInternalTags(rawText: string): string {
+  return rawText
     .replace(/\[MODE:\s*[\s\S]*?\]/gi, "")
     .replace(/\[TOPIC_THREAD:\s*[\s\S]*?\]/gi, "")
     .replace(/\[IS_GENUINE_ATTEMPT:\s*[\s\S]*?\]/gi, "")
@@ -120,10 +131,7 @@ export function parseTags(rawText: string): ParseResult {
     .replace(/\[COGNITIVE_CONFLICT:\s*[\s\S]*?\]/gi, "")
     .replace(/\[(SOFT_REVISIT|IS_REVISIT_PROBE):\s*[\s\S]*?\]/gi, "")
     .replace(/\[NOTE:\s*[\s\S]*?\]/gi, "")
-    .replace(/\[[A-Z][A-Z_]*:\s*[\s\S]*?\]/g, "")
-    .trim();
-
-  return { cleanedText, tags };
+    .replace(/\[[A-Z][A-Z_]*:\s*[\s\S]*?\]/g, "");
 }
 
 export function computeNextAttemptState(
@@ -159,6 +167,7 @@ export function extractConfidenceRating(
     lower.includes("uncertain") ||
     lower.includes("not sure") ||
     lower.includes("don't know") ||
+    lower.includes("not yet") ||
     lower.includes("still uncertain")
   ) {
     return "uncertain";
@@ -167,7 +176,8 @@ export function extractConfidenceRating(
   if (
     lower.includes("very confident") ||
     lower.includes("extremely confident") ||
-    lower.includes("super confident")
+    lower.includes("super confident") ||
+    lower.trim() === "confident"
   ) {
     return "very_confident";
   }
@@ -190,6 +200,7 @@ export function containsConfidencePrompt(rawText: string | null | undefined): bo
   const lower = rawText.toLowerCase();
   return (
     lower.includes("how confident do you feel") ||
+    lower.includes("how confident are you") ||
     lower.includes("very confident, somewhat confident, or still uncertain") ||
     lower.includes("very confident, somewhat confident, or uncertain")
   );

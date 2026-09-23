@@ -1,9 +1,19 @@
 import { NextResponse } from "next/server";
 import { ensureDatabaseReady, prisma } from "@/lib/db";
 import { matchesLearnerCapability } from "@/lib/learner-capability";
-import { generateInstructorReport } from "@/lib/report-generator";
-import { parseTeachingBrief } from "@/lib/teaching-brief";
+import { isDemoWorkspaceAuthorized, isDemoWorkspaceSameOrigin } from "@/lib/demo/workspace-auth";
+import {
+  DEMO_SNAPSHOT_OUTCOMES,
+  DEMO_SNAPSHOT_PROMPT_VERSION,
+  ensureDemoInstructorSnapshot,
+  parseDemoSkillInterpretations,
+} from "@/lib/demo/instructor-snapshot-generator";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate-limit";
+import { summarizeModelUsage } from "@/lib/model-usage";
+import {
+  deriveInstructorAnalysisState,
+  parseReportStats,
+} from "@/lib/outcome-assessment";
 
 const DEMO_SESSION_NAME_PREFIX = "AI_thena colleague demo ·";
 
@@ -15,7 +25,7 @@ export async function POST(request: Request) {
     const payload = (await request.json()) as {
       studentSessionId?: string;
       capabilityToken?: string;
-      generateReport?: boolean;
+      expectedLearnerContributions?: number;
     };
     if (!payload.studentSessionId) {
       return NextResponse.json(
@@ -46,6 +56,7 @@ export async function POST(request: Request) {
       );
     }
     if (
+      !(isDemoWorkspaceAuthorized(request) && isDemoWorkspaceSameOrigin(request)) &&
       !matchesLearnerCapability(
         payload.capabilityToken,
         authorization.accessTokenHash
@@ -57,14 +68,35 @@ export async function POST(request: Request) {
       );
     }
 
+    const persistedLearnerContributions = await prisma.message.count({
+      where: { studentSessionId: payload.studentSessionId, role: "user" },
+    });
+    const workVersionCount = await prisma.studentWorkVersion.count({
+      where: { studentSessionId: payload.studentSessionId },
+    });
+    const expectedLearnerContributions = Math.max(
+      0,
+      payload.expectedLearnerContributions ?? persistedLearnerContributions
+    );
+    const evidenceComplete =
+      expectedLearnerContributions === persistedLearnerContributions;
+
     let reportError: string | null = null;
-    if (payload.generateReport) {
+    let snapshotGenerated = false;
+    if (!evidenceComplete) {
+      reportError =
+        "Outcome ratings were not generated because the learner conversation and evidence record do not match.";
+    } else {
       try {
-        await generateInstructorReport(authorization.sessionId);
+        const result = await ensureDemoInstructorSnapshot({
+          sessionId: authorization.sessionId,
+          studentSessionId: payload.studentSessionId,
+        });
+        snapshotGenerated = result.generated;
       } catch (error) {
         console.error("Failed to generate demo instructor report:", error);
         reportError =
-          "The conversation evidence is available, but the AI-generated teaching brief could not be produced.";
+          "The conversation is available, but the learning outcome review could not be completed.";
       }
     }
 
@@ -72,6 +104,12 @@ export async function POST(request: Request) {
       where: { id: payload.studentSessionId },
       include: {
         messages: { orderBy: { createdAt: "asc" } },
+        workVersions: { orderBy: { versionNumber: "desc" } },
+        submissions: { orderBy: { versionNumber: "desc" }, include: { assessments: true } },
+        instructorCheckIns: { orderBy: { createdAt: "desc" } },
+        progressReviews: { orderBy: { createdAt: "asc" } },
+        supportControlEvents: { orderBy: { createdAt: "asc" } },
+        modelUsageEvents: { orderBy: { createdAt: "asc" } },
         misconceptions: { orderBy: { detectedAt: "asc" } },
         diagnosticLogs: { orderBy: { createdAt: "asc" } },
         loAssessments: { orderBy: { createdAt: "desc" } },
@@ -91,7 +129,11 @@ export async function POST(request: Request) {
         session: {
           include: {
             checkpoints: { orderBy: { orderIndex: "asc" } },
-            reports: { orderBy: { generatedAt: "desc" }, take: 1 },
+            reports: {
+              where: { promptVersion: DEMO_SNAPSHOT_PROMPT_VERSION },
+              orderBy: { generatedAt: "desc" },
+              take: 1,
+            },
           },
         },
       },
@@ -100,24 +142,70 @@ export async function POST(request: Request) {
     const checkpointState = new Map(
       student.studentCheckpoints.map((item) => [item.checkpointId, item])
     );
-    const teachingBrief = parseTeachingBrief(
-      student.session.reports[0]?.structuredContent
-    );
-
+    const latestReport = student.session.reports[0];
+    const latestReportStats = parseReportStats(latestReport?.stats);
+    const analyzedLearnerContributions =
+      latestReportStats?.learnerContributions ?? null;
+    const latestAssessments = Array.from(new Map(
+      [...student.loAssessments].reverse().map((assessment) => [
+        assessment.learningOutcome.toLowerCase().replace(/[^a-z0-9]+/g, ""), assessment,
+      ])
+    ).values());
+    const interpretedOutcomeCount = new Set(
+      latestAssessments.map((assessment) =>
+        assessment.learningOutcome.toLowerCase().replace(/[^a-z0-9]+/g, "")
+      )
+    ).size;
+    const expectedOutcomeCount = DEMO_SNAPSHOT_OUTCOMES.length;
+    const derivedAnalysis = deriveInstructorAnalysisState({
+      generationFailed: Boolean(reportError),
+      reportExists: Boolean(latestReport),
+      currentLearnerContributions: persistedLearnerContributions,
+      analyzedLearnerContributions,
+      expectedOutcomeCount,
+      interpretedOutcomeCount,
+    });
+    const reportUsesCurrentEvidencePolicy =
+      latestReport?.promptVersion === DEMO_SNAPSHOT_PROMPT_VERSION;
+    const analysis =
+      derivedAnalysis.status === "current" && !reportUsesCurrentEvidencePolicy
+        ? {
+            status: "stale" as const,
+            message:
+              "The progress summary was prepared using an earlier version of the review criteria.",
+          }
+        : derivedAnalysis;
     return NextResponse.json(
       {
         source: "live_ai_thena",
-        generatedAt: new Date().toISOString(),
+        isPreparedExample: student.demoIsFixture,
+        studentSessionId: student.id,
+        generatedAt: (latestReport?.generatedAt ?? new Date()).toISOString(),
         learner: {
           name: student.studentName,
           startedAt: student.startedAt,
           endedAt: student.endedAt,
           summary: student.sessionSummary,
         },
+        support: {
+          mode: student.supportMode,
+          rung: student.supportRung,
+          events: student.supportControlEvents.map((event) => ({
+            id: event.id,
+            action: event.action,
+            fromMode: event.fromMode,
+            toMode: event.toMode,
+            fromRung: event.fromRung,
+            toRung: event.toRung,
+            reason: event.reason,
+            createdAt: event.createdAt,
+          })),
+        },
         messages: student.messages.map((message) => ({
           id: message.id,
           role: message.role,
           content: message.content,
+          workVersionId: message.workVersionId,
           topicThread: message.topicThread,
           attemptNumber: message.attemptNumber,
           isGenuineAttempt: message.isGenuineAttempt,
@@ -132,15 +220,66 @@ export async function POST(request: Request) {
           engagementNote: message.engagementNote,
           createdAt: message.createdAt,
         })),
+        workVersionCount,
+        submissions: student.submissions.map((submission) => ({
+          id: submission.id,
+          versionNumber: submission.versionNumber,
+          content: submission.content,
+          reflection: submission.reflection,
+          sourceWorkId: submission.sourceWorkId,
+          submittedAt: submission.submittedAt,
+          assessments: submission.assessments.map((assessment) => ({
+            id: assessment.id,
+            learningOutcome: assessment.learningOutcome,
+            proposedStatus: assessment.proposedStatus,
+            rationale: assessment.rationale,
+            evidenceQuote: assessment.evidenceQuote,
+            limitation: assessment.limitation,
+            decision: assessment.decision,
+            decidedStatus: assessment.decidedStatus,
+            decisionNote: assessment.decisionNote,
+            decidedAt: assessment.decidedAt,
+          })),
+        })),
+        instructorCheckIns: student.instructorCheckIns.map((checkIn) => ({
+          id: checkIn.id, action: checkIn.action, note: checkIn.note, createdAt: checkIn.createdAt,
+        })),
+        workVersions: student.workVersions.map((version) => ({
+          id: version.id,
+          versionNumber: version.versionNumber,
+          content: version.content,
+          focusQuestion: version.focusQuestion,
+          revisionReason: version.revisionReason,
+          createdAt: version.createdAt,
+          feedbackStrength: version.feedbackStrength,
+          feedbackGap: version.feedbackGap,
+          feedbackNextMove: version.feedbackNextMove,
+          feedbackEvidenceQuote: version.feedbackEvidenceQuote,
+          feedbackCriterion: version.feedbackCriterion,
+          reviewedAt: version.reviewedAt,
+        })),
+        progressReviews: student.progressReviews.map((review) => ({
+          id: review.id,
+          anchorMessageId: review.anchorMessageId,
+          kind: review.kind,
+          criterion: review.criterion,
+          nextMove: review.nextMove,
+          createdAt: review.createdAt,
+        })),
+        skillInterpretations: analysis.status === "current"
+          ? parseDemoSkillInterpretations(latestReport?.structuredContent)
+          : [],
         checkpoints: student.session.checkpoints.map((checkpoint) => {
           const state = checkpointState.get(checkpoint.id);
           return {
             id: checkpoint.id,
+            orderIndex: checkpoint.orderIndex,
             prompt: checkpoint.prompt,
             processLevel: checkpoint.processLevel,
             status: state?.status ?? "unseen",
             turnsSpent: state?.turnsSpent ?? 0,
             evidenceNotes: state?.evidenceNotes ?? null,
+            updatedAt: state?.updatedAt ?? null,
           };
         }),
         misconceptions: student.misconceptions.map((item) => ({
@@ -188,20 +327,48 @@ export async function POST(request: Request) {
             summary: qualification.summary,
           })),
         })),
-        loAssessments: student.loAssessments.map((assessment) => ({
+        loAssessments: latestAssessments.map((assessment) => ({
           learningOutcome: assessment.learningOutcome,
           status: assessment.status,
           confidence: assessment.confidence,
           evidenceSummary: assessment.evidenceSummary,
+          opportunity: assessment.opportunity,
+          applicationObserved: assessment.applicationObserved,
           processMetrics: assessment.processMetrics,
         })),
-        teachingBrief,
+        outcomeHistory: student.loAssessments.map((assessment) => ({
+          learningOutcome: assessment.learningOutcome,
+          status: assessment.status,
+          confidence: assessment.confidence,
+          opportunity: assessment.opportunity,
+          createdAt: assessment.createdAt,
+        })),
+        teachingBrief: null,
+        analysis: {
+          ...analysis,
+          generated: snapshotGenerated,
+          currentLearnerContributions: persistedLearnerContributions,
+          currentWorkVersionCount: workVersionCount,
+          analyzedLearnerContributions,
+          expectedOutcomeCount,
+          interpretedOutcomeCount,
+        },
+        integrity: {
+          complete: evidenceComplete,
+          expectedLearnerContributions,
+          persistedLearnerContributions,
+          message: evidenceComplete
+            ? "The evidence record matches the learner conversation available in this demo run."
+            : `The student conversation contains ${expectedLearnerContributions} contributions, but this summary can access only ${persistedLearnerContributions}. The outcome ratings will appear when the complete conversation is available.`,
+        },
+        usage: summarizeModelUsage(student.modelUsageEvents),
         reportError,
         limitations: [
-          "This is formative evidence from one AI-supported conversation, not an automated grade.",
-          "A response after support does not establish that AI caused the improvement.",
-          "Durable or independent transfer requires a later opportunity with less or no support.",
-          "Instructor review is required before acting on any AI-generated interpretation.",
+          "This is a progress snapshot from an ongoing AI-supported conversation, not a grade.",
+          "A stronger response after coaching does not show that the AI caused the improvement.",
+          "A draft shared for feedback is work in progress, not a final submission or proof of independent performance.",
+          "To judge independent learning, ask the student to apply the skill again later with less or no support.",
+          "Use your professional judgment before intervening or making an assessment decision.",
         ],
       },
       { status: 200, headers: rateLimit.headers }

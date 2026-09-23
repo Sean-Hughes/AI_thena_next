@@ -210,6 +210,41 @@ test("confidence calibration keeps uncertainty on-topic and tests high confidenc
   );
 });
 
+test("confidence calibration is milestone-based rather than turn-based", () => {
+  const base = {
+    lastTopicThread: "complex social systems",
+    currentAttemptCount: 2,
+    exchangeCount: 4,
+    maxExchanges: 30,
+  };
+  const sufficientCheckpoint = {
+    id: "student-checkpoint-1",
+    studentSessionId: "student-session-1",
+    checkpointId: "checkpoint-1",
+    status: "evidence_sufficient",
+    turnsSpent: 2,
+    evidenceNotes: "The learner explained and applied the distinction.",
+    updatedAt: new Date("2026-09-15T12:00:00Z"),
+  };
+
+  assert.doesNotMatch(buildContextInstruction(base), /Quick check so I can adjust/);
+  assert.match(
+    buildContextInstruction({
+      ...base,
+      studentCheckpoints: [sufficientCheckpoint],
+    }),
+    /meaningful reasoning checkpoint/i
+  );
+  assert.doesNotMatch(
+    buildContextInstruction({
+      ...base,
+      studentCheckpoints: [sufficientCheckpoint],
+      confidencePromptAlreadyAsked: true,
+    }),
+    /Quick check so I can adjust/
+  );
+});
+
 test("assignment sessions use a private compass and periodic progress-return checks", () => {
   const base = {
     lastTopicThread: "choosing a system",

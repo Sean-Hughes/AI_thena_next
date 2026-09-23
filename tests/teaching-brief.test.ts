@@ -14,7 +14,7 @@ import {
 } from "../src/lib/report-presentation.ts";
 
 const TEACHING_BRIEF_SCHEMA_VERSION = "teaching-brief-1.1.0" as const;
-const TEACHING_BRIEF_PROMPT_VERSION = "teaching-brief-prompt-2.2.0";
+const TEACHING_BRIEF_PROMPT_VERSION = "teaching-brief-prompt-2.3.0";
 
 function briefFixture(): Parameters<typeof buildTeachingBriefExportHtml>[0]["brief"] {
   const mapItem = {
@@ -171,7 +171,7 @@ test("generated narrative HTML is stripped of executable content", () => {
   assert.doesNotMatch(sanitized, /script|onclick|javascript:/i);
 });
 
-test("Phase 6 migration is additive and export closes the browser in finally", () => {
+test("Phase 6 migration is additive and PDF export stays disabled", () => {
   const migration = fs.readFileSync(
     path.resolve(
       process.cwd(),
@@ -191,31 +191,11 @@ test("Phase 6 migration is additive and export closes the browser in finally", (
     ),
     "utf8"
   );
-  assert.match(exportRoute, /finally\s*{/);
-  assert.match(exportRoute, /browser\?\.close\(\)/);
   assert.match(exportRoute, /Cache-Control[\s\S]*private, no-store/);
-  assert.match(exportRoute, /prepareNarrativeForExport\(report\.content\)/);
-  assert.doesNotMatch(exportRoute, /details:\s*message/);
   assert.match(exportRoute, /export const runtime = "nodejs"/);
-  assert.match(exportRoute, /launchPdfBrowser\(\)/);
-
-  const pdfBrowser = fs.readFileSync(
-    path.resolve(process.cwd(), "src/lib/pdf-browser.ts"),
-    "utf8"
-  );
-  assert.match(pdfBrowser, /process\.env\.VERCEL/);
-  assert.match(pdfBrowser, /@sparticuz\/chromium/);
-  assert.match(pdfBrowser, /puppeteer-core/);
-  assert.match(pdfBrowser, /await chromium\.executablePath\(\)/);
-  assert.match(pdfBrowser, /headless: "shell"/);
-
-  const nextConfig = fs.readFileSync(
-    path.resolve(process.cwd(), "next.config.ts"),
-    "utf8"
-  );
-  assert.match(nextConfig, /serverExternalPackages: \["@sparticuz\/chromium"\]/);
-  assert.match(nextConfig, /outputFileTracingIncludes/);
-  assert.match(nextConfig, /@sparticuz\/chromium\/bin\/\*\*\/\*/);
+  assert.match(exportRoute, /status: 410/);
+  assert.match(exportRoute, /PDF export is not available/);
+  assert.doesNotMatch(exportRoute, /puppeteer|chromium|launchPdfBrowser|page\.pdf/);
 });
 
 test("report presentation removes internal IDs, duplicate sections, and inline markdown", () => {
@@ -274,7 +254,7 @@ test("evidence qualifications deduplicate punctuation variants", () => {
     ]
   );
 });
-test("teaching brief export stays in-page and blocks stale downloads", () => {
+test("teaching brief page does not offer PDF export", () => {
   const reportPage = fs.readFileSync(
     path.resolve(
       process.cwd(),
@@ -282,9 +262,6 @@ test("teaching brief export stays in-page and blocks stale downloads", () => {
     ),
     "utf8"
   );
-  assert.match(reportPage, /fetch\([\s\S]*\/report\/export/);
-  assert.match(reportPage, /disabled=\{isExporting \|\| report\.stale\}/);
   assert.match(reportPage, /id="stale-brief-message"/);
-  assert.match(reportPage, /role="alert"/);
-  assert.doesNotMatch(reportPage, /window\.location\.href/);
+  assert.doesNotMatch(reportPage, /report\/export|Export PDF|Preparing PDF|isExporting/);
 });
