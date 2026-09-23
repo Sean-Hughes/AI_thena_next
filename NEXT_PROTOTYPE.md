@@ -2,8 +2,15 @@
 
 This folder is a copy of `../AI_thena`, not a replacement for it. The existing
 version remains where it was and can still be run or deployed independently.
-This copy deliberately has no Git remote or Vercel project link. Its local
-SQLite database is `next.db` in this folder, separate from the original data.
+This copy has its own private GitHub repository, Vercel project, and Turso
+database. Its local SQLite database is `next.db`, separate from the original
+data.
+
+- Online demo: https://ai-thena-next.vercel.app/demo
+- Owner workspace: https://ai-thena-next.vercel.app/demo/workspace
+- Private repository: https://github.com/shughes-mp/AI_thena_next
+- Vercel project: `shughes-6828s-projects/ai-thena-next`
+- Turso database: `shughes-mp/ai-thena-next` (EU West)
 
 ## Run and compare
 
@@ -11,17 +18,20 @@ SQLite database is `next.db` in this folder, separate from the original data.
    `pnpm exec prisma db push` and `pnpm dev -- -p 3002`.
 2. Open `http://localhost:3002/demo` for the new prototype and
    `http://localhost:3002/demo/workspace` for its owner workspace.
-3. Use the owner passcode in this copy's `.env.local`. Set a new one if sharing
-   the workspace. The workspace can add three clearly labeled prepared cohort
-   examples; they do not appear in a colleague's fresh run.
+3. The local workspace uses the passcode in this copy's ignored `.env.local`.
+   The online workspace uses a separate Vercel secret; keep it out of Git and
+   share it only with people who need owner access. The workspace can add three
+   clearly labeled prepared cohort examples; they do not appear in a
+   colleague's fresh run.
 4. To return to the original experience, open the original deployment or run
    `../AI_thena` separately. No migration or rollback of original data is
    required.
 
-The local copy currently has no Anthropic key. It can show prepared evidence,
-but live coaching, draft AI feedback, and AI-proposed final skill scores need
-an `ANTHROPIC_API_KEY` in this copy's `.env.local` to be tested. Do not commit
-that key. Never copy the original app's database URL into this version.
+The local copy needs its own ignored `.env.local` with an `ANTHROPIC_API_KEY`
+for live coaching, draft AI feedback, and AI-proposed final skill scores.
+The online Vercel project already has the existing Anthropic key configured;
+usage of that key is shared with the original deployment. Do not commit any
+keys. Never copy the original app's database URL into this version.
 
 ## What this prototype adds
 
@@ -45,18 +55,20 @@ cohort roster.
 
 ## Isolated deployment
 
-If this copy is put online, create a **new** Vercel project and a **new** Turso
-database. Configure `AI_THENA_NEXT_TURSO_DATABASE_URL`,
-`AI_THENA_NEXT_TURSO_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, and a new
-`DEMO_WORKSPACE_PASSCODE` in the new project only. Production intentionally
-refuses to start without the separate Next database URL; it never falls back
-to the original app's `TURSO_DATABASE_URL` or `DATABASE_URL`. Review access,
-retention, and costs before inviting other testers.
+The separate Vercel project has `AI_THENA_NEXT_TURSO_DATABASE_URL`,
+`AI_THENA_NEXT_TURSO_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, and
+`DEMO_WORKSPACE_PASSCODE` configured for Production and Preview. The Turso
+read/write token is scoped to the new database and expires after one year.
+Production intentionally refuses to start without the separate Next database
+URL; it never falls back to the original app's `TURSO_DATABASE_URL` or
+`DATABASE_URL`. GitHub pushes to this repository deploy this prototype, not
+the original. Review access, retention, and costs before inviting testers.
 
 ## Known limits and next validation
 
-- Test live AI responses and final scoring with a key, including failure and
-  retry, before sharing this prototype as a finished flow.
+- The online learner start, live AI reply, and one-message instructor snapshot
+  have been smoke-tested. Test draft feedback, final scoring, and failure/retry
+  with realistic work before sharing this prototype as a finished flow.
 - Compare AI suggestions with instructor judgments on several assignments;
   do not infer score validity from the prepared examples.
 - The final-work scratch text stays in the current browser until shared; the
