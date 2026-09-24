@@ -2236,7 +2236,6 @@ function LearnerView({
                 <QuickPrompt label="I have an idea to test" onClick={() => onSend("I have an idea for this assignment. Can you help me test whether it makes sense?")} />
                 <QuickPrompt label="I have work to review" onClick={() => onLearnerTab("work")} />
               </div>
-              <button type="button" onClick={() => onSelectSystem(SYSTEMS_SOCIETY_DEMO.sampleSystem)} className="mt-3 text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/25 underline-offset-4">Or use the New York City subway as a guided sample</button>
             </div>
           ) : null}
           {awaitingFirstText ? (

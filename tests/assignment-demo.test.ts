@@ -306,6 +306,7 @@ test("the live learner start routes foundational needs and keeps demo-only probe
   assert.match(component, /Help me choose or check a system/);
   assert.match(component, /I have an idea to test/);
   assert.match(component, /I have work to review/);
+  assert.doesNotMatch(component, /Or use the New York City subway as a guided sample/);
   assert.match(component, /Open the full assignment/);
   assert.match(component, /Not selected yet/);
   assert.doesNotMatch(component, /Share the example learner’s first attempt/);
