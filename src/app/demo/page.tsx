@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { AssignmentDemo } from "./assignment-demo";
 
 export const metadata: Metadata = {
-  title: "AI-supported assignment demo",
+  title: "AI_thena | Assignment support",
   description:
-    "A no-login colleague preview of bounded AI-supported learning and formative assessment.",
+    "AI-supported assignment coaching and skills-focused formative assessment.",
 };
 
 export default function DemoPage() {

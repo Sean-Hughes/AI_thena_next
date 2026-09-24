@@ -144,6 +144,6 @@ test("each progress review stays beside the chat turn it reviewed", () => {
   assert.match(component, /learnerMessages\.slice\(progressReview\.learnerContributions\)/);
   assert.match(component, /hasPotentialReviewableWork\(message\.content\)/);
   assert.match(component, /setProgressReviewNotice\(messagesSinceReview\.length > 0/);
-  assert.match(component, /View the instructor snapshot/);
+  assert.match(component, /Switch to instructor view/);
   assert.match(component, /Try with less support/);
 });

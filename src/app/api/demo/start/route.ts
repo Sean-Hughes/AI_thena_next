@@ -238,7 +238,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The demo workspace is required for prepared runs." }, { status: 403 });
     }
     if (!useInstructorFixture && !process.env.ANTHROPIC_API_KEY?.trim()) {
-      return NextResponse.json({ mode: "unavailable", reason: "MODEL_NOT_CONFIGURED", message: "Live AI is not configured on this server. Add ANTHROPIC_API_KEY to use the interactive experience." }, { status: 503, headers: rateLimit.headers });
+      console.warn("Demo start unavailable: ANTHROPIC_API_KEY is not configured.");
+      return NextResponse.json({ mode: "unavailable", reason: "MODEL_NOT_CONFIGURED", message: "The coach is unavailable right now." }, { status: 503, headers: rateLimit.headers });
     }
     if (cohortFixture) {
       const existing = await prisma.studentSession.findFirst({

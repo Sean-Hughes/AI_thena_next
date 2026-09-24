@@ -1,4 +1,28 @@
 @import "tailwindcss";
+
+/* Crop the approved owl artwork at display time, preserving its exact shape. */
+.coach-avatar {
+  display: inline-block;
+  overflow: hidden;
+  border-radius: 50%;
+  background-image: url("/ai-thena-owl-avatars.png");
+  background-repeat: no-repeat;
+  background-size: 229% auto;
+}
+
+.coach-avatar--dark {
+  background-color: #155f64;
+  /* Crop just inside the source circle so its pale antialiased edge cannot show. */
+  background-size: 245% auto;
+  background-position: 9.7% 50%;
+}
+
+.coach-avatar--light {
+  background-color: #e2f5f3;
+  background-image: url("/ai-thena-owl-light-highres.png");
+  background-size: 151% auto;
+  background-position: 50% 14.8%;
+}
 @plugin "@tailwindcss/typography";
 
 :root {
@@ -59,6 +83,12 @@ select {
 
 ::selection {
   background: rgba(17, 120, 144, 0.18);
+}
+
+.demo-contour-surface {
+  background-color: #fcfefe;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.35)), url("/demo-contours.svg");
+  background-size: 920px 665px;
 }
 
 ::-webkit-scrollbar {

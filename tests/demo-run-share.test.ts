@@ -27,7 +27,7 @@ test("a changed or malformed demo share token is rejected", () => {
   assert.equal(readDemoRunShareToken("not-a-token"), null);
 });
 
-test("the shared-run path is read-only from the browser through the evidence layer", () => {
+test("a shared run can be explored in both views but cannot change the learner's work", () => {
   const component = readFileSync(
     new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
     "utf8"
@@ -46,6 +46,7 @@ test("the shared-run path is read-only from the browser through the evidence lay
   assert.match(component, /shareToken/);
   assert.match(component, /READ ONLY/);
   assert.match(workspace, /Create colleague link/);
+  assert.match(component, /activeView="instructor"/);
   assert.match(evidenceRoute, /matchesDemoRunShareToken/);
   assert.match(evidenceRoute, /else if \(!sharedReadOnly\)[\s\S]*ensureDemoInstructorSnapshot/);
   assert.match(evidenceRoute, /!sharedReadOnly &&[\s\S]*ensureFinalProductReview/);

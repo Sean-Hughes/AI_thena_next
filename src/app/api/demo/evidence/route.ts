@@ -62,17 +62,13 @@ export async function POST(request: Request) {
     if (
       !(isDemoWorkspaceAuthorized(request) && isDemoWorkspaceSameOrigin(request)) &&
       !sharedReadOnly &&
-      !matchesLearnerCapability(
-        payload.capabilityToken,
-        authorization.accessTokenHash
-      )
+      !matchesLearnerCapability(payload.capabilityToken, authorization.accessTokenHash)
     ) {
       return NextResponse.json(
-        { error: "Learner session authorization failed", code: "FORBIDDEN" },
+        { error: "This demo run is not available.", code: "FORBIDDEN" },
         { status: 403, headers: rateLimit.headers }
       );
     }
-
     const persistedLearnerContributions = await prisma.message.count({
       where: { studentSessionId: payload.studentSessionId, role: "user" },
     });

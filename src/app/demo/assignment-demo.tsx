@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
 import { isSubstantiveResponse } from "@/lib/attempt-tracker";
@@ -760,6 +760,7 @@ export function AssignmentDemo() {
     window.history.pushState({ demoView: nextView }, "", url);
     setView(nextView);
     setAssignmentOpen(false);
+    window.scrollTo(0, 0);
   }
 
   function openAssignment() {
@@ -1419,31 +1420,26 @@ export function AssignmentDemo() {
   return (
     <main className="min-h-screen bg-[#f5f3ee] text-[#242421]">
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top_left,rgba(20,112,119,0.09),transparent_36%),radial-gradient(circle_at_85%_16%,rgba(197,148,77,0.12),transparent_30%)]" />
-      <div className="relative mx-auto min-h-screen w-full max-w-[1440px] px-4 pb-12 sm:px-6 lg:px-10">
-        <header className="flex h-[72px] items-center justify-between border-b border-black/8">
-          <button type="button" onClick={() => inspectRunId ? window.location.assign("/demo/workspace") : shareToken ? window.location.assign("/demo") : navigateToView("intro")} className="text-left">
-            <span className="font-serif text-[22px] tracking-[-0.02em]">Assignment support</span>
-            <span className="ml-3 hidden text-[11px] font-semibold uppercase tracking-[0.14em] text-[#71716b] sm:inline">
-              New prototype
-            </span>
-          </button>
-          {inspectRunId ? (
-            <a href="/demo/workspace" className="rounded-full border border-black/10 bg-white/55 px-4 py-2 text-xs font-semibold text-[#55554f]">Back to workspace</a>
-          ) : shareToken ? (
-            <a href="/demo" className="rounded-full border border-black/10 bg-white/55 px-4 py-2 text-xs font-semibold text-[#55554f]">Open a fresh demo</a>
-          ) : view !== "intro" ? (
-            <button
-              type="button"
-              onClick={resetDemo}
-              className="rounded-full border border-black/10 bg-white/55 px-4 py-2 text-xs font-semibold text-[#55554f] transition hover:border-black/20 hover:bg-white"
-            >
-              Start over
-            </button>
-          ) : (
-            <span className="rounded-full bg-white/60 px-3 py-1.5 text-xs font-medium text-[#62625c] shadow-sm ring-1 ring-black/5">
-              No login required
-            </span>
-          )}
+      <div className={`relative min-h-screen w-full pb-12 ${view !== "intro" ? "lg:ml-20 lg:w-[calc(100%-5rem)]" : "mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10"}`}>
+        <header className={`flex h-16 items-center justify-between border-b border-[#dce4e2] bg-white/65 ${view !== "intro" ? "px-4 sm:px-6 lg:px-8" : ""}`}>
+          <span className="font-serif text-[25px] tracking-[-0.035em] text-[#173e43]" aria-label="AI_thena">AI<span className="text-[#5e9f9e]">_</span>thena</span>
+          {view !== "intro" ? (
+            <details className="group relative z-50">
+              <summary aria-label="More options" title="More options" className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-full px-3 text-[#425f61] transition hover:bg-[#eaf3f2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] [&::-webkit-details-marker]:hidden">
+                <span className="text-xs font-semibold">More</span>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+              </summary>
+              <div className="absolute right-0 top-12 min-w-48 rounded-xl border border-[#dce4e2] bg-white p-1.5 shadow-lg">
+                {inspectRunId ? (
+                  <a href="/demo/workspace" className="block rounded-lg px-3 py-2 text-sm text-[#25484b] hover:bg-[#eef6f5]">Back to workspace</a>
+                ) : shareToken ? (
+                  <a href="/demo" className="block rounded-lg px-3 py-2 text-sm text-[#25484b] hover:bg-[#eef6f5]">Open a fresh demo</a>
+                ) : (
+                  <button type="button" onClick={resetDemo} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-[#25484b] hover:bg-[#eef6f5]">Start over</button>
+                )}
+              </div>
+            </details>
+          ) : null}
         </header>
 
         {view === "intro" ? (
@@ -1453,11 +1449,13 @@ export function AssignmentDemo() {
           />
         ) : (
           <>
-            {inspectRunId ? <p className="mx-auto max-w-[1160px] py-5 text-xs font-semibold text-[#155f64]">Read-only saved run · The colleague demo remains separate</p> : <><ViewSwitcher
-              view={view}
-              onLearner={() => navigateToView("learner")}
+            {view === "instructor" ? <DemoSideNavigation
+              activeView="instructor"
+              onAssignment={() => navigateToView("learner")}
               onInstructor={() => void openInstructor()}
-            />{shareToken ? <p className="mx-auto -mt-3 mb-6 max-w-[1260px] rounded-xl bg-[#edf6f4] px-4 py-3 text-xs font-semibold text-[#315c55]">Read-only sample · You can explore the student and instructor views, but changes are disabled.</p> : null}</>}
+            /> : null}
+            {inspectRunId ? <p className="mx-auto max-w-[1160px] py-5 text-xs font-semibold text-[#155f64]">Read-only saved run · The colleague demo remains separate</p> : null}
+            {shareToken ? <p className="mx-auto mb-6 max-w-[1260px] rounded-xl bg-[#edf6f4] px-4 py-3 text-xs font-semibold text-[#315c55]">Read-only sample · You can explore the learner and instructor views, but changes are disabled.</p> : null}
             {restoringRun ? <p className="mx-auto max-w-[1160px] rounded-2xl bg-white p-8 text-sm text-[#62625c]" role="status">Loading the saved run from the database...</p> : null}
             {!restoringRun && inspectRunId && workDraft ? (
               <details className="mx-auto mb-5 max-w-[1160px] rounded-2xl bg-white px-6 py-4 ring-1 ring-black/7">
@@ -1520,8 +1518,11 @@ export function AssignmentDemo() {
                 onAssignment={openAssignment}
                 onWorked={loadWorkedExample}
                 onRetry={retryLiveSession}
+                onInstructor={() => void openInstructor()}
               />
             ) : !restoringRun && !((inspectRunId || shareToken) && evidenceError && connectionMode !== "live") ? (
+              <div className="px-4 sm:px-6 lg:px-8">
+              <p className="mx-auto mb-6 max-w-[1160px] pt-6 text-xs font-bold uppercase tracking-[0.12em] text-[#155f64]">Instructor workspace</p>
               <InstructorView
                 messages={messages}
                 firstProfile={firstProfile}
@@ -1542,6 +1543,7 @@ export function AssignmentDemo() {
                 onAssignment={openAssignment}
                 returnToWorkspace={Boolean(inspectRunId)}
               />
+              </div>
             ) : null}
           </>
         )}
@@ -1750,34 +1752,48 @@ function ScenarioItem({ number, label, value }: { number: string; label: string;
   );
 }
 
-function ViewSwitcher({
-  view,
-  onLearner,
+function DemoSideNavigation({
+  activeView,
+  assignmentExpanded,
+  assignmentButtonRef,
+  onAssignment,
   onInstructor,
 }: {
-  view: "learner" | "instructor";
-  onLearner: () => void;
+  activeView: "learner" | "instructor";
+  assignmentExpanded?: boolean;
+  assignmentButtonRef?: RefObject<HTMLButtonElement | null>;
+  onAssignment: () => void;
   onInstructor: () => void;
 }) {
-  const isStudentView = view === "learner";
-  return (
-    <nav aria-label="Demo views" className="mx-auto mb-6 flex max-w-[1260px] flex-wrap items-center justify-between gap-3 border-b border-black/8 py-4">
-      <div className="flex items-center gap-3">
-        <span aria-hidden className="h-2 w-2 rounded-full bg-[#155f64]" />
-        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#74756f]">Current view</span>
-        <span className="text-sm font-semibold text-[#252a29]" aria-current="page">
-          {isStudentView ? "Student experience" : "Instructor snapshot"}
-        </span>
-      </div>
-      <button
-        type="button"
-        onClick={isStudentView ? onInstructor : onLearner}
-        className="rounded-full bg-[#252a29] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#3a403f]"
-      >
-        {isStudentView ? "View the instructor snapshot →" : "← Return to student view"}
-      </button>
-    </nav>
-  );
+  return <nav aria-label="Assignment menu" className="relative z-30 flex min-h-14 items-center gap-3 bg-[#155f64] px-4 text-white lg:fixed lg:inset-y-0 lg:left-0 lg:w-20 lg:flex-col lg:gap-2 lg:border-r lg:border-white/15 lg:px-2 lg:py-5">
+    <CoachAvatar className="h-10 w-10 shrink-0 lg:mb-6" decorative />
+    <span aria-hidden="true" className="hidden h-px w-7 bg-white/25 lg:mb-5 lg:block" />
+    <button
+      ref={assignmentButtonRef}
+      type="button"
+      onClick={onAssignment}
+      aria-expanded={activeView === "learner" ? assignmentExpanded : undefined}
+      aria-current={activeView === "learner" ? "page" : undefined}
+      aria-label={activeView === "learner" ? assignmentExpanded ? "Hide assignment details" : "View assignment details" : "Return to assignment"}
+      className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:min-h-14 lg:w-16 lg:flex-col lg:gap-1 lg:px-0 lg:py-1 ${activeView === "learner" && assignmentExpanded ? "bg-white text-[#155f64]" : activeView === "learner" ? "bg-white/15 text-white hover:bg-white/25" : "text-white hover:bg-white/15"}`}
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5Zm0 12A2.5 2.5 0 0 1 6.5 15H20"/><path d="M8 7h8"/></svg>
+      <span className="lg:max-w-14 lg:text-center lg:text-[10px] lg:leading-3">Assignment details</span>
+    </button>
+    <div className="ml-auto lg:ml-0 lg:mt-auto lg:w-full lg:border-t lg:border-white/20 lg:pt-4">
+    <button
+      type="button"
+      onClick={onInstructor}
+      aria-current={activeView === "instructor" ? "page" : undefined}
+      aria-label="Switch to instructor view"
+      title="Switch to instructor view"
+      className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:min-h-14 lg:w-16 lg:flex-col lg:gap-1 lg:px-0 lg:py-1 ${activeView === "instructor" ? "bg-white text-[#155f64]" : "text-white hover:bg-white/15"}`}
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0"><circle cx="9" cy="8" r="3"/><path d="M3.5 19v-2a5.5 5.5 0 0 1 11 0v2H3.5Z"/><path d="M16 5.4a3 3 0 0 1 0 5.2M17 13a5 5 0 0 1 3.5 4.8V19"/></svg>
+      <span className="lg:max-w-14 lg:text-center lg:text-[10px] lg:leading-3">Instructor view</span>
+    </button>
+    </div>
+  </nav>;
 }
 
 function LearnerView({
@@ -1826,6 +1842,7 @@ function LearnerView({
   onAssignment,
   onWorked,
   onRetry,
+  onInstructor,
 }: {
   studentSessionId: string | null;
   capabilityToken: string | null;
@@ -1872,12 +1889,16 @@ function LearnerView({
   onAssignment: () => void;
   onWorked: () => void;
   onRetry: () => void;
+  onInstructor: () => void;
 }) {
   const ready = connectionMode === "live" && !readOnly;
   const conversationEndRef = useRef<HTMLDivElement>(null);
+  const conversationHasRenderedRef = useRef(false);
   const latestProgressReview = progressReviews.at(-1) ?? null;
   const [systemDraft, setSystemDraft] = useState("");
   const [editingSystem, setEditingSystem] = useState(false);
+  const [assignmentDetailsOpen, setAssignmentDetailsOpen] = useState(false);
+  const assignmentToggleRef = useRef<HTMLButtonElement>(null);
   const latestWork = workVersions[0];
   const workHasChanged = latestWork && hasStudentWorkChanged(workDraft, latestWork.content);
   const currentFocus = discussionWorkVersion
@@ -1912,7 +1933,43 @@ function LearnerView({
     !messages[messages.length - 1]?.content;
 
   useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("ai-thena-next-assignment-details-open");
+      if (saved !== null) setAssignmentDetailsOpen(saved === "true");
+      else setAssignmentDetailsOpen(false);
+    } catch {
+      // The assignment can still be opened from the navigation rail.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!assignmentDetailsOpen) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setAssignmentDetailsOpen(false);
+      assignmentToggleRef.current?.focus();
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [assignmentDetailsOpen]);
+
+  function toggleAssignmentDetails() {
+    setAssignmentDetailsOpen((open) => {
+      try {
+        window.localStorage.setItem("ai-thena-next-assignment-details-open", String(!open));
+      } catch {
+        // The control still works for this visit without browser storage.
+      }
+      return !open;
+    });
+  }
+
+  useEffect(() => {
     if (learnerTab !== "conversation") return;
+    if (!conversationHasRenderedRef.current) {
+      conversationHasRenderedRef.current = true;
+      return;
+    }
     conversationEndRef.current?.scrollIntoView({
       behavior: isSending ? "smooth" : "auto",
       block: "nearest",
@@ -1936,15 +1993,24 @@ function LearnerView({
   }
 
   return (
-    <div className="mx-auto grid max-w-[1260px] gap-6 lg:grid-cols-[350px_minmax(0,1fr)]">
-      <aside className="self-start overflow-hidden rounded-[24px] bg-white/72 shadow-[0_20px_60px_rgba(43,44,39,0.06)] ring-1 ring-black/6 lg:sticky lg:top-6">
+    <div className={`grid min-w-0 items-start ${assignmentDetailsOpen ? "lg:grid-cols-[320px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
+      <DemoSideNavigation
+        activeView="learner"
+        assignmentExpanded={assignmentDetailsOpen}
+        assignmentButtonRef={assignmentToggleRef}
+        onAssignment={toggleAssignmentDetails}
+        onInstructor={onInstructor}
+      />
+      {assignmentDetailsOpen ? <button type="button" className="fixed inset-0 z-30 bg-[#172e32]/35 lg:hidden" onClick={toggleAssignmentDetails} aria-label="Close assignment details" /> : null}
+      {assignmentDetailsOpen ? <aside id="learner-assignment-details" className="fixed inset-y-4 left-4 right-4 z-40 overflow-y-auto rounded-[20px] bg-[#f7fbfc] shadow-2xl ring-1 ring-[#dce9eb] lg:sticky lg:top-0 lg:col-start-1 lg:max-h-screen lg:rounded-none lg:rounded-r-[20px] lg:border-r lg:border-[#dce9eb] lg:shadow-none lg:ring-0">
         <div className="p-6">
+        <button type="button" onClick={toggleAssignmentDetails} className="float-right rounded-full border border-[#cddfe2] px-3 py-1.5 text-xs font-semibold text-[#155f64] lg:hidden">Close</button>
         <span className="inline-flex rounded-full bg-[#d9ecea] px-3 py-1.5 text-[11px] font-bold text-[#155f64]">You are the learner</span>
         <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.13em] text-[#8b8b84]">Assignment companion</p>
         <h2 className="mt-2 font-serif text-[27px] leading-tight tracking-[-0.025em]">Analyse a complex social system</h2>
         <p className="mt-2 text-xs font-semibold text-[#777770]">{SYSTEMS_SOCIETY_DEMO.course} · Assignment 1</p>
 
-        <div className="mt-5 rounded-2xl bg-[#f0eee8] p-4">
+        <div className="mt-5 rounded-2xl bg-white/80 p-4 ring-1 ring-[#cfe4e7]">
           <p className="text-[10px] font-bold uppercase tracking-[0.11em] text-[#89847a]">You are working on</p>
           <p className="mt-1 text-sm font-bold text-[#2d2e2a]">{currentFocus}</p>
           <p className="mt-3 text-xs leading-5 text-[#62645d]"><strong className="text-[#39413e]">A useful next step:</strong> {nextMove}</p>
@@ -2005,19 +2071,19 @@ function LearnerView({
             ))}
           </ul>
         </details>
-      </aside>
+      </aside> : null}
 
-      <section className="flex min-h-[720px] flex-col overflow-hidden rounded-[26px] bg-white shadow-[0_30px_90px_rgba(40,42,36,0.10)] ring-1 ring-black/6">
+      <section className="mx-auto my-4 flex min-h-[720px] w-[calc(100%-2rem)] max-w-[1240px] min-w-0 flex-col overflow-hidden rounded-[22px] bg-white shadow-[0_18px_50px_rgba(40,75,82,0.07)] ring-1 ring-[#dce9eb] lg:my-0 lg:w-[calc(100%-3rem)]">
         <header className="flex items-center justify-between border-b border-black/7 px-5 py-4 sm:px-7">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#155f64] text-xs font-bold text-white">AI</span>
+            <CoachAvatar className="h-10 w-10 shrink-0" />
             <div><h2 className="text-sm font-bold">Assignment coach</h2><p className="text-xs text-[#777770]">Helps you think without writing for you</p></div>
           </div>
           {readOnly ? (
             <span className="rounded-full bg-[#edf6f4] px-3 py-2 text-[10px] font-bold tracking-[0.12em] text-[#155f64]">READ ONLY</span>
-          ) : (
+          ) : connectionMode !== "unavailable" ? (
             <ModeBadge mode={connectionMode} />
-          )}
+          ) : null}
         </header>
 
         <nav aria-label="Choose how to work with the coach" className="border-b border-black/7 bg-[#fbfaf7] px-5 py-4 sm:px-7">
@@ -2027,7 +2093,7 @@ function LearnerView({
               type="button"
               onClick={() => onLearnerTab("conversation")}
               aria-current={learnerTab === "conversation" ? "page" : undefined}
-              className={`rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] ${learnerTab === "conversation" ? "border-[#155f64] bg-[#eaf4f2]" : "border-[#deded9] bg-white hover:border-[#155f64] hover:bg-[#f5faf9]"}`}
+              className={`rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] ${learnerTab === "conversation" ? "border-[#155f64] bg-[#eaf4f2] shadow-[inset_0_0_0_1px_#155f64]" : "border-[#deded9] bg-white hover:border-[#155f64] hover:bg-[#f5faf9]"}`}
             >
               <span className="flex items-start justify-between gap-2 text-sm font-bold text-[#252a29]">
                 <span>Ask a question or explore an idea</span>
@@ -2039,7 +2105,7 @@ function LearnerView({
               type="button"
               onClick={() => onLearnerTab("work")}
               aria-current={learnerTab === "work" ? "page" : undefined}
-              className={`rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] ${learnerTab === "work" ? "border-[#155f64] bg-[#eaf4f2]" : "border-[#deded9] bg-white hover:border-[#155f64] hover:bg-[#f5faf9]"}`}
+              className={`rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] ${learnerTab === "work" ? "border-[#155f64] bg-[#eaf4f2] shadow-[inset_0_0_0_1px_#155f64]" : "border-[#deded9] bg-white hover:border-[#155f64] hover:bg-[#f5faf9]"}`}
             >
               <span className="flex items-start justify-between gap-2 text-sm font-bold text-[#252a29]">
                 <span>Get feedback on my work</span>
@@ -2075,8 +2141,8 @@ function LearnerView({
           />
         ) : (
         <>
-        <div className="flex-1 space-y-6 overflow-y-auto bg-[#fbfaf7] px-4 py-7 sm:px-7">
-          <p className="ml-12 max-w-2xl text-xs leading-5 text-[#69716c]">Ask about the assignment, test an idea, or work through something you are unsure of. You do not need finished work to begin.</p>
+        <div className="demo-contour-surface flex-1 overflow-y-auto px-4 py-5 sm:px-7">
+          <div className="mx-auto max-w-[820px] space-y-5">
           {connectionMode === "starting" ? (
             <div className="flex items-center gap-3 rounded-2xl bg-[#edf5f4] px-4 py-3 text-sm text-[#345c5d]" role="status">
               <span className="block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[#155f64]/20 border-t-[#155f64]" />
@@ -2084,14 +2150,12 @@ function LearnerView({
             </div>
           ) : null}
           {connectionMode === "unavailable" ? (
-            <div className="mx-auto mt-16 max-w-xl rounded-[22px] bg-white p-7 shadow-sm ring-1 ring-amber-900/10">
-              <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-amber-700">Live AI unavailable</p>
-              <h3 className="mt-3 font-serif text-3xl tracking-[-0.025em]">This server cannot start the real conversation.</h3>
-              <p className="mt-3 text-sm leading-6 text-[#65655f]">{error || "The model connection is not configured."}</p>
-              <p className="mt-3 text-xs leading-5 text-[#85857e]">No scripted reply has been substituted. The worked example remains clearly separate from the live AI experience.</p>
-              <div className="mt-6 flex flex-wrap gap-3">
-                <button type="button" onClick={onRetry} className="rounded-full bg-[#155f64] px-5 py-3 text-xs font-bold text-white">Try connecting again</button>
-                <button type="button" onClick={onWorked} className="rounded-full border border-black/10 px-5 py-3 text-xs font-bold text-[#44443f]">View the pre-recorded example →</button>
+            <div role="alert" className="rounded-2xl border border-[#dfd8cc] bg-[#fffdfa] px-4 py-4 shadow-sm sm:px-5">
+              <h3 className="text-sm font-bold text-[#35413e]">The coach is unavailable right now.</h3>
+              <p className="mt-1 text-sm leading-6 text-[#5e6662]">You can explore a pre-recorded example and come back to your own conversation later.</p>
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
+                <button type="button" onClick={onWorked} className="rounded-full bg-[#155f64] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#104f53] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64]">View a sample conversation</button>
+                <button type="button" onClick={onRetry} className="text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/35 underline-offset-4 hover:decoration-[#155f64]">Try again</button>
               </div>
             </div>
           ) : null}
@@ -2133,9 +2197,11 @@ function LearnerView({
             </div>
           ) : null}
           <div ref={conversationEndRef} aria-hidden />
+          </div>
         </div>
 
         <div className="border-t border-black/7 bg-white p-4 sm:p-6">
+          <div className="mx-auto max-w-[820px]">
           {discussionWorkVersion ? (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#edf6f4] px-4 py-3 text-xs leading-5 text-[#245b5a]" role="status">
               <span>Discussing feedback on work version {discussionWorkVersion.versionNumber}. Your next message will give the coach that version and its feedback as context. Edit the question before sending.</span>
@@ -2185,6 +2251,7 @@ function LearnerView({
               {connectionMode === "live" && !readOnly ? <p className="mt-3 text-[11px] leading-5 text-[#777770]">Your instructor can see your progress review as part of the support you received. It is not a grade.</p> : null}
             </div>
           ) : null}
+          </div>
         </div>
         </>
         )}
@@ -2246,7 +2313,7 @@ function StudentWorkView({
     (Boolean(retryVersionId) || isReviewableStudentWork(draft));
 
   return (
-    <div className="flex-1 space-y-6 bg-[#fbfaf7] px-5 py-6 sm:px-7">
+    <div className="demo-contour-surface flex-1 space-y-6 px-5 py-6 sm:px-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#155f64]">Your work in progress</p>
@@ -2571,13 +2638,28 @@ function LearnerProgressReviewCard({
   );
 }
 
+function CoachAvatar({ className, decorative = false, variant = "dark" }: {
+  className: string;
+  decorative?: boolean;
+  variant?: "dark" | "light";
+}) {
+  return (
+    <span
+      role={decorative ? undefined : "img"}
+      aria-label={decorative ? undefined : "AI coach"}
+      aria-hidden={decorative ? true : undefined}
+      className={`coach-avatar coach-avatar--${variant} ${className}`}
+    />
+  );
+}
+
 function ConversationMessage({ message }: { message: DemoMessage }) {
   const user = message.role === "user";
   if (!user && !message.content) return null;
   return (
     <div className={`flex gap-3 ${user ? "justify-end" : "justify-start"}`}>
-      {!user ? <span className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[#d9ecea] text-[10px] font-bold text-[#155f64]">AI</span> : null}
-      <div className={`max-w-[82%] rounded-2xl px-5 py-4 text-[15px] leading-7 ${user ? "rounded-br-sm bg-[#242a29] text-white" : "rounded-bl-sm bg-white text-[#343530] shadow-sm ring-1 ring-black/6"}`}>
+      {!user ? <CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" /> : null}
+      <div className={`max-w-[82%] rounded-2xl px-5 py-4 text-[15px] leading-7 ${user ? "rounded-br-sm bg-[#13677b] text-white shadow-[0_8px_22px_rgba(19,103,123,0.14)]" : "rounded-bl-sm bg-white text-[#343530] shadow-sm ring-1 ring-[#d6e5e7]"}`}>
         <SkillMarkdown>{message.content}</SkillMarkdown>
       </div>
       {user ? <span className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[#e9e2d5] text-xs font-bold text-[#6d5734]">You</span> : null}

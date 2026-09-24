@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import {
   SYSTEMS_SOCIETY_DEMO,
@@ -47,6 +47,19 @@ test("the student workspace presents two clearly described ways to use the same 
   assert.match(component, /Your instructor can now see this version and your reflection/);
   assert.doesNotMatch(component, /Retry the skill review|skill review is still pending|needs another attempt/);
   assert.match(component, /latest\.content/);
+});
+
+test("learner AI avatars render their approved artwork as single high-resolution images", () => {
+  const component = readFileSync(new URL("../src/app/demo/assignment-demo.tsx", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+  assert.ok(existsSync(new URL("../public/ai-thena-owl-avatars.png", import.meta.url)));
+  assert.ok(existsSync(new URL("../public/ai-thena-owl-light-highres.png", import.meta.url)));
+  assert.match(component, /<CoachAvatar className="h-10 w-10/);
+  assert.match(component, /<CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none"/);
+  assert.match(styles, /background-image: url\("\/ai-thena-owl-avatars\.png"\)/);
+  assert.match(styles, /\.coach-avatar--dark\s*\{[^}]*background-size: 245% auto;[^}]*background-position: 9\.7% 50%/);
+  assert.match(styles, /\.coach-avatar--light\s*\{[^}]*background-image: url\("\/ai-thena-owl-light-highres\.png"\)/);
+  assert.doesNotMatch(styles, /\.coach-avatar--light::(before|after)/);
 });
 
 test("the initial attempt is recognised as a list of levels with limited justification", () => {
@@ -125,7 +138,7 @@ test("the interactive demo uses real AI_thena services and keeps instructor chec
   assert.match(component, /Reviewing the student&apos;s work/);
   assert.match(component, /student can continue working/i);
   assert.match(component, /Refresh evidence/);
-  assert.match(component, /Try connecting again/);
+  assert.match(component, /Try again/);
   assert.match(component, /SESSION_START_TIMEOUT_MS/);
 });
 
@@ -252,7 +265,7 @@ test("a direct learner URL or reload reconnects instead of remaining on the load
   assert.match(component, /void prepareLiveSession\(\)/);
 });
 
-test("the demo is neutrally branded and renders skill hashtags in a consistent blue", () => {
+test("the app shell uses AI_thena branding while coaching stays role-neutral", () => {
   const component = readFileSync(
     new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
     "utf8"
@@ -269,11 +282,12 @@ test("the demo is neutrally branded and renders skill hashtags in a consistent b
   assert.match(component, /function SkillText/);
   assert.match(component, /function SkillMarkdown/);
   assert.match(component, /text-\[#075dcc\]/);
-  assert.match(component, /Assignment support/);
+  assert.match(component, /aria-label="AI_thena"/);
+  assert.doesNotMatch(component, /New prototype/);
+  assert.match(component, /aria-label="More options"/);
   assert.match(component, /Assignment coach/);
-  assert.doesNotMatch(component, />AI_thena</);
   assert.doesNotMatch(component, /AI_thena coach|Live AI_thena|AI_thena is/);
-  assert.doesNotMatch(metadata, /AI_thena/);
+  assert.match(metadata, /AI_thena \| Assignment support/);
   assert.doesNotMatch(demoContent, /Does AI_thena|AI_thena assignment demo feedback/);
 });
 
@@ -299,19 +313,53 @@ test("the live learner start routes foundational needs and keeps demo-only probe
   assert.doesNotMatch(openingRoute, /messages\.create/);
 });
 
-test("the demo uses a two-view switcher and removes the colleague reflection screen", () => {
+test("assignment and instructor views share one left-hand navigation without a workspace login", () => {
+  const component = readFileSync(
+    new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
+    "utf8"
+  );
+  const evidenceRoute = readFileSync(new URL("../src/app/api/demo/evidence/route.ts", import.meta.url), "utf8");
+
+  assert.match(component, /function DemoSideNavigation/);
+  assert.match(component, /activeView="learner"/);
+  assert.match(component, /activeView="instructor"/);
+  assert.match(component, /aria-label="Switch to instructor view"/);
+  assert.match(component, /lg:mt-auto lg:w-full lg:border-t/);
+  assert.match(component, /onInstructor=\{\(\) => void openInstructor\(\)\}/);
+  assert.doesNotMatch(component, /View the instructor snapshot/);
+  assert.doesNotMatch(component, /Instructor access required/);
+  assert.match(evidenceRoute, /matchesLearnerCapability/);
+  assert.match(evidenceRoute, /matchesDemoRunShareToken/);
+  assert.doesNotMatch(component, /function ReviewerView/);
+  assert.doesNotMatch(component, /Reflect as colleague/);
+  assert.match(component, /requestedView === "reviewer"[\s\S]*?"instructor"/);
+});
+
+test("assignment details can be collapsed without removing the learner's task anchor or coach modes", () => {
   const component = readFileSync(
     new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
     "utf8"
   );
 
-  assert.match(component, /function ViewSwitcher/);
-  assert.match(component, /Current view/);
-  assert.match(component, /Student experience/);
-  assert.equal(component.match(/View the instructor snapshot/g)?.length, 1);
-  assert.doesNotMatch(component, /function ReviewerView/);
-  assert.doesNotMatch(component, /Reflect as colleague/);
-  assert.match(component, /requestedView === "reviewer"[\s\S]*?"instructor"/);
+  assert.match(component, /aria-label="Assignment menu"/);
+  assert.match(component, /aria-expanded=\{activeView === "learner" \? assignmentExpanded : undefined\}/);
+  assert.match(component, /assignmentExpanded=\{assignmentDetailsOpen\}/);
+  assert.match(component, /ai-thena-next-assignment-details-open/);
+  assert.match(component, /useState\(false\);\s*const assignmentToggleRef/);
+  assert.match(component, /Assignment details/);
+  assert.match(component, /lg:fixed lg:inset-y-0 lg:left-0 lg:w-20/);
+  assert.match(component, /lg:grid-cols-\[320px_minmax\(0,1fr\)\]/);
+  assert.match(component, /max-w-\[820px\] space-y-5/);
+  assert.doesNotMatch(component, /onClick=\{toggleAssignmentDetails\} aria-expanded=\{assignmentDetailsOpen\} className="shrink-0/);
+  assert.match(component, /View assignment details/);
+  assert.match(component, /Hide assignment details/);
+  assert.doesNotMatch(component, /!assignmentDetailsOpen \? <div className="flex flex-wrap items-center gap-x-2/);
+  assert.match(component, /Analyse a complex social system/);
+  assert.match(component, /Ask a question or explore an idea/);
+  assert.match(component, /Get feedback on my work/);
+  assert.match(component, /The coach is unavailable right now\./);
+  assert.match(component, /View a sample conversation/);
+  assert.doesNotMatch(component, /This server cannot start the real conversation/);
 });
 
 test("the demo uses the original waiting animation and context-neutral learner language", () => {
