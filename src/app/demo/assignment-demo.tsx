@@ -1417,28 +1417,17 @@ export function AssignmentDemo() {
     setAssignmentOpen(false);
   }
 
+  const hasDesktopRail = view === "instructor" ||
+    (view === "learner" && !restoringRun && !((inspectRunId || shareToken) && evidenceError && connectionMode !== "live"));
+
   return (
     <main className="min-h-screen bg-[#f5f3ee] text-[#242421]">
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top_left,rgba(20,112,119,0.09),transparent_36%),radial-gradient(circle_at_85%_16%,rgba(197,148,77,0.12),transparent_30%)]" />
-      <div className={`relative min-h-screen w-full pb-12 ${view !== "intro" ? "lg:ml-20 lg:w-[calc(100%-5rem)]" : "mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10"}`}>
-        <header className={`flex h-16 items-center justify-between border-b border-[#dce4e2] bg-white/65 ${view !== "intro" ? "px-4 sm:px-6 lg:px-8" : ""}`}>
+      <div className={`relative min-h-screen w-full pb-12 ${hasDesktopRail ? "lg:ml-24 lg:w-[calc(100%-6rem)]" : "mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10"}`}>
+        <header className={`flex h-16 items-center justify-between border-b border-[#dce4e2] bg-white/65 ${view !== "intro" ? `px-4 sm:px-6 ${hasDesktopRail ? "lg:hidden" : "lg:px-8"}` : ""}`}>
           <span className="font-serif text-[25px] tracking-[-0.035em] text-[#173e43]" aria-label="AI_thena">AI<span className="text-[#5e9f9e]">_</span>thena</span>
           {view !== "intro" ? (
-            <details className="group relative z-50">
-              <summary aria-label="More options" title="More options" className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-full px-3 text-[#425f61] transition hover:bg-[#eaf3f2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] [&::-webkit-details-marker]:hidden">
-                <span className="text-xs font-semibold">More</span>
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
-              </summary>
-              <div className="absolute right-0 top-12 min-w-48 rounded-xl border border-[#dce4e2] bg-white p-1.5 shadow-lg">
-                {inspectRunId ? (
-                  <a href="/demo/workspace" className="block rounded-lg px-3 py-2 text-sm text-[#25484b] hover:bg-[#eef6f5]">Back to workspace</a>
-                ) : shareToken ? (
-                  <a href="/demo" className="block rounded-lg px-3 py-2 text-sm text-[#25484b] hover:bg-[#eef6f5]">Open a fresh demo</a>
-                ) : (
-                  <button type="button" onClick={resetDemo} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-[#25484b] hover:bg-[#eef6f5]">Start over</button>
-                )}
-              </div>
-            </details>
+            <DemoOptionsMenu inspectRunId={inspectRunId} shareToken={shareToken} onReset={resetDemo} />
           ) : null}
         </header>
 
@@ -1453,6 +1442,9 @@ export function AssignmentDemo() {
               activeView="instructor"
               onAssignment={() => navigateToView("learner")}
               onInstructor={() => void openInstructor()}
+              inspectRunId={inspectRunId}
+              shareToken={shareToken}
+              onReset={resetDemo}
             /> : null}
             {inspectRunId ? <p className="mx-auto max-w-[1160px] py-5 text-xs font-semibold text-[#155f64]">Read-only saved run · The colleague demo remains separate</p> : null}
             {shareToken ? <p className="mx-auto mb-6 max-w-[1260px] rounded-xl bg-[#edf6f4] px-4 py-3 text-xs font-semibold text-[#315c55]">Read-only sample · You can explore the learner and instructor views, but changes are disabled.</p> : null}
@@ -1519,6 +1511,9 @@ export function AssignmentDemo() {
                 onWorked={loadWorkedExample}
                 onRetry={retryLiveSession}
                 onInstructor={() => void openInstructor()}
+                inspectRunId={inspectRunId}
+                shareToken={shareToken}
+                onReset={resetDemo}
               />
             ) : !restoringRun && !((inspectRunId || shareToken) && evidenceError && connectionMode !== "live") ? (
               <div className="px-4 sm:px-6 lg:px-8">
@@ -1752,22 +1747,66 @@ function ScenarioItem({ number, label, value }: { number: string; label: string;
   );
 }
 
+function DemoOptionsMenu({
+  inspectRunId,
+  shareToken,
+  onReset,
+  desktop = false,
+}: {
+  inspectRunId: string | null;
+  shareToken: string | null;
+  onReset: () => void;
+  desktop?: boolean;
+}) {
+  return (
+    <details className={`group relative z-50 ${desktop ? "w-full" : ""}`}>
+      <summary
+        aria-label="More options"
+        title="More options"
+        className={`flex min-h-10 cursor-pointer list-none items-center justify-center gap-2 rounded-xl text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden ${desktop ? "w-full flex-col text-white hover:bg-white/15 focus-visible:outline-white" : "rounded-full px-3 text-[#425f61] hover:bg-[#eaf3f2] focus-visible:outline-[#155f64]"}`}
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+        <span>More</span>
+      </summary>
+      <div className={`absolute min-w-48 rounded-xl border border-[#dce4e2] bg-white p-1.5 text-[#25484b] shadow-lg ${desktop ? "bottom-0 left-[calc(100%+12px)]" : "right-0 top-12"}`}>
+        {inspectRunId ? (
+          <a href="/demo/workspace" className="block rounded-lg px-3 py-2 text-sm hover:bg-[#eef6f5]">Back to workspace</a>
+        ) : shareToken ? (
+          <a href="/demo" className="block rounded-lg px-3 py-2 text-sm hover:bg-[#eef6f5]">Open a fresh demo</a>
+        ) : (
+          <button type="button" onClick={onReset} className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-[#eef6f5]">Start over</button>
+        )}
+      </div>
+    </details>
+  );
+}
+
 function DemoSideNavigation({
   activeView,
   assignmentExpanded,
   assignmentButtonRef,
   onAssignment,
   onInstructor,
+  inspectRunId,
+  shareToken,
+  onReset,
 }: {
   activeView: "learner" | "instructor";
   assignmentExpanded?: boolean;
   assignmentButtonRef?: RefObject<HTMLButtonElement | null>;
   onAssignment: () => void;
   onInstructor: () => void;
+  inspectRunId: string | null;
+  shareToken: string | null;
+  onReset: () => void;
 }) {
-  return <nav aria-label="Assignment menu" className="relative z-30 flex min-h-14 items-center gap-3 bg-[#155f64] px-4 text-white lg:fixed lg:inset-y-0 lg:left-0 lg:w-20 lg:flex-col lg:gap-2 lg:border-r lg:border-white/15 lg:px-2 lg:py-5">
-    <CoachAvatar className="h-10 w-10 shrink-0 lg:mb-6" decorative />
-    <span aria-hidden="true" className="hidden h-px w-7 bg-white/25 lg:mb-5 lg:block" />
+  return <nav aria-label="Assignment menu" className="relative z-30 flex min-h-14 items-center gap-3 bg-[#155f64] px-4 text-white lg:fixed lg:inset-y-0 lg:left-0 lg:w-24 lg:flex-col lg:gap-2 lg:border-r lg:border-white/15 lg:px-2 lg:py-5">
+    <CoachAvatar className="h-10 w-10 shrink-0 lg:hidden" decorative />
+    <div className="hidden w-full flex-col items-center gap-1.5 lg:flex">
+      <CoachAvatar className="h-10 w-10" decorative />
+      <span className="whitespace-nowrap font-serif text-[14px] tracking-[-0.025em] text-white" aria-label="AI_thena">AI<span className="text-[#b7e0dd]">_</span>thena</span>
+    </div>
+    <span aria-hidden="true" className="hidden h-px w-10 bg-white/25 lg:my-4 lg:block" />
     <button
       ref={assignmentButtonRef}
       type="button"
@@ -1775,23 +1814,26 @@ function DemoSideNavigation({
       aria-expanded={activeView === "learner" ? assignmentExpanded : undefined}
       aria-current={activeView === "learner" ? "page" : undefined}
       aria-label={activeView === "learner" ? assignmentExpanded ? "Hide assignment details" : "View assignment details" : "Return to assignment"}
-      className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:min-h-14 lg:w-16 lg:flex-col lg:gap-1 lg:px-0 lg:py-1 ${activeView === "learner" && assignmentExpanded ? "bg-white text-[#155f64]" : activeView === "learner" ? "bg-white/15 text-white hover:bg-white/25" : "text-white hover:bg-white/15"}`}
+      className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:min-h-14 lg:w-20 lg:flex-col lg:gap-1 lg:px-0 lg:py-1 ${activeView === "learner" && assignmentExpanded ? "bg-white text-[#155f64]" : activeView === "learner" ? "bg-white/15 text-white hover:bg-white/25" : "text-white hover:bg-white/15"}`}
     >
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5Zm0 12A2.5 2.5 0 0 1 6.5 15H20"/><path d="M8 7h8"/></svg>
-      <span className="lg:max-w-14 lg:text-center lg:text-[10px] lg:leading-3">Assignment details</span>
+      <span className="lg:max-w-16 lg:text-center lg:text-[10px] lg:leading-3">Assignment details</span>
     </button>
-    <div className="ml-auto lg:ml-0 lg:mt-auto lg:w-full lg:border-t lg:border-white/20 lg:pt-4">
-    <button
-      type="button"
-      onClick={onInstructor}
-      aria-current={activeView === "instructor" ? "page" : undefined}
-      aria-label="Switch to instructor view"
-      title="Switch to instructor view"
-      className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:min-h-14 lg:w-16 lg:flex-col lg:gap-1 lg:px-0 lg:py-1 ${activeView === "instructor" ? "bg-white text-[#155f64]" : "text-white hover:bg-white/15"}`}
-    >
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0"><circle cx="9" cy="8" r="3"/><path d="M3.5 19v-2a5.5 5.5 0 0 1 11 0v2H3.5Z"/><path d="M16 5.4a3 3 0 0 1 0 5.2M17 13a5 5 0 0 1 3.5 4.8V19"/></svg>
-      <span className="lg:max-w-14 lg:text-center lg:text-[10px] lg:leading-3">Instructor view</span>
-    </button>
+    <div className="ml-auto lg:ml-0 lg:mt-auto lg:w-full">
+      <button
+        type="button"
+        onClick={onInstructor}
+        aria-current={activeView === "instructor" ? "page" : undefined}
+        aria-label="Switch to instructor view"
+        title="Switch to instructor view"
+        className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:min-h-14 lg:w-20 lg:flex-col lg:gap-1 lg:px-0 lg:py-1 ${activeView === "instructor" ? "bg-white text-[#155f64]" : "text-white hover:bg-white/15"}`}
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 shrink-0"><circle cx="9" cy="8" r="3"/><path d="M3.5 19v-2a5.5 5.5 0 0 1 11 0v2H3.5Z"/><path d="M16 5.4a3 3 0 0 1 0 5.2M17 13a5 5 0 0 1 3.5 4.8V19"/></svg>
+        <span className="lg:max-w-16 lg:text-center lg:text-[10px] lg:leading-3">Instructor view</span>
+      </button>
+      <div className="mt-4 hidden border-t border-white/20 pt-3 lg:block">
+        <DemoOptionsMenu inspectRunId={inspectRunId} shareToken={shareToken} onReset={onReset} desktop />
+      </div>
     </div>
   </nav>;
 }
@@ -1843,6 +1885,9 @@ function LearnerView({
   onWorked,
   onRetry,
   onInstructor,
+  inspectRunId,
+  shareToken,
+  onReset,
 }: {
   studentSessionId: string | null;
   capabilityToken: string | null;
@@ -1890,6 +1935,9 @@ function LearnerView({
   onWorked: () => void;
   onRetry: () => void;
   onInstructor: () => void;
+  inspectRunId: string | null;
+  shareToken: string | null;
+  onReset: () => void;
 }) {
   const ready = connectionMode === "live" && !readOnly;
   const conversationEndRef = useRef<HTMLDivElement>(null);
@@ -2000,6 +2048,9 @@ function LearnerView({
         assignmentButtonRef={assignmentToggleRef}
         onAssignment={toggleAssignmentDetails}
         onInstructor={onInstructor}
+        inspectRunId={inspectRunId}
+        shareToken={shareToken}
+        onReset={onReset}
       />
       {assignmentDetailsOpen ? <button type="button" className="fixed inset-0 z-30 bg-[#172e32]/35 lg:hidden" onClick={toggleAssignmentDetails} aria-label="Close assignment details" /> : null}
       {assignmentDetailsOpen ? <aside id="learner-assignment-details" className="fixed inset-y-4 left-4 right-4 z-40 overflow-y-auto rounded-[20px] bg-[#f7fbfc] shadow-2xl ring-1 ring-[#dce9eb] lg:sticky lg:top-0 lg:col-start-1 lg:max-h-screen lg:rounded-none lg:rounded-r-[20px] lg:border-r lg:border-[#dce9eb] lg:shadow-none lg:ring-0">

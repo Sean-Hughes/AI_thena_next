@@ -324,7 +324,11 @@ test("assignment and instructor views share one left-hand navigation without a w
   assert.match(component, /activeView="learner"/);
   assert.match(component, /activeView="instructor"/);
   assert.match(component, /aria-label="Switch to instructor view"/);
-  assert.match(component, /lg:mt-auto lg:w-full lg:border-t/);
+  assert.match(component, /lg:mt-auto lg:w-full/);
+  assert.match(component, /function DemoOptionsMenu/);
+  assert.match(component, /desktop \? "bottom-0 left-\[calc\(100%\+12px\)\]"/);
+  assert.match(component, /lg:ml-24 lg:w-\[calc\(100%-6rem\)\]/);
+  assert.match(component, /lg:hidden" : "lg:px-8"/);
   assert.match(component, /onInstructor=\{\(\) => void openInstructor\(\)\}/);
   assert.doesNotMatch(component, /View the instructor snapshot/);
   assert.doesNotMatch(component, /Instructor access required/);
@@ -347,7 +351,7 @@ test("assignment details can be collapsed without removing the learner's task an
   assert.match(component, /ai-thena-next-assignment-details-open/);
   assert.match(component, /useState\(false\);\s*const assignmentToggleRef/);
   assert.match(component, /Assignment details/);
-  assert.match(component, /lg:fixed lg:inset-y-0 lg:left-0 lg:w-20/);
+  assert.match(component, /lg:fixed lg:inset-y-0 lg:left-0 lg:w-24/);
   assert.match(component, /lg:grid-cols-\[320px_minmax\(0,1fr\)\]/);
   assert.match(component, /max-w-\[820px\] space-y-5/);
   assert.doesNotMatch(component, /onClick=\{toggleAssignmentDetails\} aria-expanded=\{assignmentDetailsOpen\} className="shrink-0/);
