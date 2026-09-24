@@ -339,6 +339,26 @@ test("assignment and instructor views share one left-hand navigation without a w
   assert.match(component, /requestedView === "reviewer"[\s\S]*?"instructor"/);
 });
 
+test("desktop learner shell keeps one rail owl and gives the workspace breathing room", () => {
+  const component = readFileSync(
+    new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),
+    "utf8"
+  );
+  const styles = readFileSync(
+    new URL("../src/app/globals.css", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(component, /className="h-10 w-10 shrink-0 lg:hidden" decorative/);
+  assert.match(component, /className=\{`inline-block coach-avatar/);
+  assert.doesNotMatch(styles, /\.coach-avatar\s*\{\s*display:/);
+  assert.match(component, /items-start lg:pt-6/);
+  assert.match(component, /lg:sticky lg:top-6/);
+  assert.doesNotMatch(component, /<CoachAvatar className="h-10 w-10 shrink-0" \/>/);
+  assert.match(component, /<CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" \/>/);
+  assert.doesNotMatch(styles, /::-webkit-scrollbar/);
+});
+
 test("assignment details can be collapsed without removing the learner's task anchor or coach modes", () => {
   const component = readFileSync(
     new URL("../src/app/demo/assignment-demo.tsx", import.meta.url),

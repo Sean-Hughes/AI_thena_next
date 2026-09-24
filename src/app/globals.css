@@ -2,7 +2,6 @@
 
 /* Crop the approved owl artwork at display time, preserving its exact shape. */
 .coach-avatar {
-  display: inline-block;
   overflow: hidden;
   border-radius: 50%;
   background-image: url("/ai-thena-owl-avatars.png");
@@ -87,22 +86,8 @@ select {
 
 .demo-contour-surface {
   background-color: #fcfefe;
-  background-image: linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.35)), url("/demo-contours.svg");
+  background-image: linear-gradient(rgba(255, 255, 255, 0.68), rgba(255, 255, 255, 0.68)), url("/demo-contours.svg");
   background-size: 920px 665px;
-}
-
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(60, 55, 50, 0.24);
-  border-radius: 999px;
 }
 
 .minerva-page {

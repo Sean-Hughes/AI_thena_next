@@ -2041,7 +2041,7 @@ function LearnerView({
   }
 
   return (
-    <div className={`grid min-w-0 items-start ${assignmentDetailsOpen ? "lg:grid-cols-[320px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
+    <div className={`grid min-w-0 items-start lg:pt-6 ${assignmentDetailsOpen ? "lg:grid-cols-[320px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
       <DemoSideNavigation
         activeView="learner"
         assignmentExpanded={assignmentDetailsOpen}
@@ -2053,7 +2053,7 @@ function LearnerView({
         onReset={onReset}
       />
       {assignmentDetailsOpen ? <button type="button" className="fixed inset-0 z-30 bg-[#172e32]/35 lg:hidden" onClick={toggleAssignmentDetails} aria-label="Close assignment details" /> : null}
-      {assignmentDetailsOpen ? <aside id="learner-assignment-details" className="fixed inset-y-4 left-4 right-4 z-40 overflow-y-auto rounded-[20px] bg-[#f7fbfc] shadow-2xl ring-1 ring-[#dce9eb] lg:sticky lg:top-0 lg:col-start-1 lg:max-h-screen lg:rounded-none lg:rounded-r-[20px] lg:border-r lg:border-[#dce9eb] lg:shadow-none lg:ring-0">
+      {assignmentDetailsOpen ? <aside id="learner-assignment-details" className="fixed inset-y-4 left-4 right-4 z-40 overflow-y-auto rounded-[20px] bg-[#f7fbfc] shadow-2xl ring-1 ring-[#dce9eb] lg:sticky lg:top-6 lg:col-start-1 lg:max-h-[calc(100vh-1.5rem)] lg:rounded-none lg:rounded-r-[20px] lg:border-r lg:border-[#dce9eb] lg:shadow-none lg:ring-0">
         <div className="p-6">
         <button type="button" onClick={toggleAssignmentDetails} className="float-right rounded-full border border-[#cddfe2] px-3 py-1.5 text-xs font-semibold text-[#155f64] lg:hidden">Close</button>
         <span className="inline-flex rounded-full bg-[#d9ecea] px-3 py-1.5 text-[11px] font-bold text-[#155f64]">You are the learner</span>
@@ -2126,10 +2126,7 @@ function LearnerView({
 
       <section className="mx-auto my-4 flex min-h-[720px] w-[calc(100%-2rem)] max-w-[1240px] min-w-0 flex-col overflow-hidden rounded-[22px] bg-white shadow-[0_18px_50px_rgba(40,75,82,0.07)] ring-1 ring-[#dce9eb] lg:my-0 lg:w-[calc(100%-3rem)]">
         <header className="flex items-center justify-between border-b border-black/7 px-5 py-4 sm:px-7">
-          <div className="flex items-center gap-3">
-            <CoachAvatar className="h-10 w-10 shrink-0" />
-            <div><h2 className="text-sm font-bold">Assignment coach</h2><p className="text-xs text-[#777770]">Helps you think without writing for you</p></div>
-          </div>
+          <div><h2 className="text-sm font-bold">Assignment coach</h2><p className="text-xs text-[#777770]">Helps you think without writing for you</p></div>
           {readOnly ? (
             <span className="rounded-full bg-[#edf6f4] px-3 py-2 text-[10px] font-bold tracking-[0.12em] text-[#155f64]">READ ONLY</span>
           ) : connectionMode !== "unavailable" ? (
@@ -2699,7 +2696,7 @@ function CoachAvatar({ className, decorative = false, variant = "dark" }: {
       role={decorative ? undefined : "img"}
       aria-label={decorative ? undefined : "AI coach"}
       aria-hidden={decorative ? true : undefined}
-      className={`coach-avatar coach-avatar--${variant} ${className}`}
+      className={`inline-block coach-avatar coach-avatar--${variant} ${className}`}
     />
   );
 }
