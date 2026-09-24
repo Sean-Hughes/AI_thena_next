@@ -2296,7 +2296,6 @@ function LearnerView({
                   </div>
                 ) : null}
               </div>
-              {connectionMode === "live" && !readOnly ? <p className="mt-3 text-[11px] leading-5 text-[#777770]">Your instructor can see your progress review as part of the support you received. It is not a grade.</p> : null}
             </div>
           ) : null}
           </div>

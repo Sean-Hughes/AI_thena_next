@@ -123,6 +123,7 @@ test("learner progress review stays separate from chat and instructor scoring", 
   assert.match(component, /Review my progress/);
   assert.match(component, /fetch\("\/api\/demo\/progress-review"/);
   assert.match(component, /This is feedback, not a grade/);
+  assert.doesNotMatch(component, /Your instructor can see your progress review as part of the support you received/);
   assert.doesNotMatch(route, /prisma\.lOAssessment\.(create|update|delete)/);
   assert.doesNotMatch(route, /prisma\.message\.(create|update|delete)/);
   assert.match(route, /matchesLearnerCapability/);
