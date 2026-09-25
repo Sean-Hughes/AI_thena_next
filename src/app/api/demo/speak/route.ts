@@ -56,8 +56,8 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Fish speech generation failed", error);
     if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 403) {
-      return NextResponse.json({ error: "Fish voice requires paid Vercel AI Gateway credits. Voice conversation has stopped; text chat still works." }, { status: 503 });
+      return NextResponse.json({ error: "Voice replies are temporarily unavailable. You can continue by typing." }, { status: 503 });
     }
-    return NextResponse.json({ error: "The Fish voice is temporarily unavailable. Continue by typing or try again." }, { status: 502 });
+    return NextResponse.json({ error: "Voice replies are temporarily unavailable. Continue by typing or try again." }, { status: 502 });
   }
 }

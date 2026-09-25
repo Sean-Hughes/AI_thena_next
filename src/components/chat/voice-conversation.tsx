@@ -136,7 +136,7 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
         });
         if (!speechResponse.ok) {
           const failure = await speechResponse.json().catch(() => ({}));
-          throw new Error(failure.error || "The Fish voice is unavailable.");
+          throw new Error(failure.error || "Voice replies are temporarily unavailable.");
         }
         const audioBlob = await speechResponse.blob();
         if (session !== generationRef.current) return;
@@ -192,10 +192,9 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
 
   function end() { cleanup(); onClose(); }
 
-  const status = {
-    ready: "Speak naturally with the coach. Your words and the coach’s replies will also appear in the chat.",
+  const status = phase === "ready" ? "" : {
     permission: "Waiting for microphone permission…",
-    listening: "Listening… Pause when you’re done speaking.",
+    listening: "Listening… Speak now, then pause when you’re done.",
     transcribing: "Turning your speech into text…",
     thinking: "The coach is thinking…",
     speaking: "The coach is speaking…",
@@ -204,11 +203,11 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
 
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#173a3a]/40 p-4" role="presentation">
     <section role="dialog" aria-modal="true" aria-labelledby="voice-conversation-title" className="w-full max-w-xl rounded-3xl border border-[#d6e5e1] bg-[#fbfaf7] p-6 shadow-[0_24px_80px_rgba(19,55,52,0.2)] sm:p-8">
-      <div className="flex items-start justify-between gap-4"><div><h2 id="voice-conversation-title" className="text-xl font-semibold text-[#263d3a]">Voice conversation</h2><p className="mt-2 text-sm leading-6 text-[#526560]">Speak with the AI coach and hear its replies in a Fish voice.</p></div><button type="button" onClick={end} aria-label="End voice conversation" className="rounded-full px-3 py-1 text-xl text-[#526560] hover:bg-[#edf5f3]">×</button></div>
-      <div className="mt-7 flex min-h-28 flex-col justify-center rounded-2xl border border-[#d6e5e1] bg-white px-5 py-4"><div className="flex items-center gap-3"><span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${phase === "listening" ? "bg-[#d8705a]" : "bg-[#a8b9b5]"}`} />{phase === "listening" && analyser ? <VoiceWaveform analyser={analyser} /> : <span aria-hidden="true" className="h-9 flex-1" />}</div><p role="status" className="mt-3 text-sm text-[#526560]">{status}</p></div>
+      <div className="flex items-start justify-between gap-4"><div><h2 id="voice-conversation-title" className="text-xl font-semibold text-[#263d3a]">Talk with the coach</h2>{phase === "ready" ? <p className="mt-2 text-sm leading-6 text-[#526560]">Speak, then pause. The coach will reply aloud and listen again.</p> : null}</div><button type="button" onClick={end} aria-label={phase === "ready" || phase === "error" ? "Close voice conversation" : "End voice conversation"} className="rounded-full px-3 py-1 text-xl text-[#526560] hover:bg-[#edf5f3]">×</button></div>
+      {phase !== "ready" ? <div className="mt-6 flex min-h-28 flex-col justify-center rounded-2xl border border-[#d6e5e1] bg-white px-5 py-4"><div className="flex items-center gap-3"><span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${phase === "listening" ? "bg-[#d8705a]" : "bg-[#a8b9b5]"}`} />{phase === "listening" && analyser ? <VoiceWaveform analyser={analyser} /> : <span aria-hidden="true" className="h-9 flex-1" />}</div><p role="status" className="mt-3 text-sm text-[#526560]">{status}</p></div> : null}
       {heard ? <p className="mt-5 text-sm leading-6 text-[#343530]"><span className="font-semibold">You:</span> {heard}</p> : null}
       {reply ? <p className="mt-3 max-h-36 overflow-auto text-sm leading-6 text-[#343530]"><span className="font-semibold">Coach:</span> {reply}</p> : null}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3"><p className="max-w-xs text-xs leading-5 text-[#667b78]">Speech is sent for transcription; coach text is sent to Fish for playback. Recordings are not saved by this app.</p><div className="flex gap-2">{phase === "ready" || phase === "error" ? <button type="button" onClick={() => void start()} className="rounded-full bg-[#155f64] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#104f53]">{phase === "error" ? "Try again" : "Start conversation"}</button> : null}{phase === "listening" ? <button type="button" onClick={() => finishTurnRef.current?.()} className="rounded-full bg-[#155f64] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#104f53]">Done speaking</button> : null}<button type="button" onClick={end} className="rounded-full border border-[#d6e5e1] bg-white px-5 py-2.5 text-sm font-semibold text-[#263d3a] hover:bg-[#edf5f3]">End</button></div></div>
+      <div className="mt-6 flex flex-wrap gap-2">{phase === "ready" || phase === "error" ? <button type="button" onClick={() => void start()} className="rounded-full bg-[#155f64] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#104f53]">{phase === "error" ? "Try again" : "Start talking"}</button> : null}{phase === "listening" ? <button type="button" onClick={() => finishTurnRef.current?.()} className="rounded-full bg-[#155f64] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#104f53]">Done speaking</button> : null}{phase !== "ready" && phase !== "error" ? <button type="button" onClick={end} className="rounded-full border border-[#d6e5e1] bg-white px-5 py-2.5 text-sm font-semibold text-[#263d3a] hover:bg-[#edf5f3]">End conversation</button> : null}</div>
     </section>
   </div>;
 }

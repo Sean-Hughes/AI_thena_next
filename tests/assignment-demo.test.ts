@@ -82,10 +82,15 @@ test("voice conversation uses Fish speech without an in-app voice picker", () =>
   assert.match(conversation, /onSendRef\.current\(text\)/);
   assert.doesNotMatch(conversation, /DEFAULT_FISH_VOICE/);
   assert.doesNotMatch(conversation, /<select|voice picker/i);
+  assert.match(conversation, /Speak, then pause\. The coach will reply aloud and listen again\./);
+  assert.match(conversation, /Start talking/);
+  assert.match(conversation, /End conversation/);
+  assert.doesNotMatch(conversation, /Fish voice|sent to Fish|Recordings are not saved/);
   assert.match(route, /gateway\.speechModel\("fish-audio\/s2\.1-pro"\)/);
   assert.match(route, /e3cd384158934cc9a01029cd7d278634/);
   assert.match(route, /matchesLearnerCapability/);
   assert.match(route, /checkRateLimit/);
+  assert.doesNotMatch(route, /error: "[^"]*Fish/);
 });
 
 test("learner AI avatars render their approved artwork as single high-resolution images", () => {
