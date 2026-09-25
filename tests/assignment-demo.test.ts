@@ -7,6 +7,7 @@ import {
   buildCoachResponse,
   getEvidenceBand,
 } from "../src/lib/demo/complex-systems-demo.ts";
+import { DEMO_OPENING_MESSAGE } from "../src/lib/demo/demo-opening.ts";
 import { INSTRUCTOR_SNAPSHOT_FIXTURE } from "../src/lib/demo/instructor-snapshot-fixture.ts";
 
 test("the focused demo uses one clear zero-to-four skills rubric", () => {
@@ -26,6 +27,9 @@ test("the demo orients a first-time visitor without predetermining their system"
   assert.equal(SYSTEMS_SOCIETY_DEMO.outcomes.length, 4);
   assert.equal(SYSTEMS_SOCIETY_DEMO.additionalSkill.label, "#Audience");
   assert.ok(SYSTEMS_SOCIETY_DEMO.submissionRequirements.length >= 7);
+  assert.match(DEMO_OPENING_MESSAGE, /You don't need to have everything figured out to begin/);
+  assert.match(DEMO_OPENING_MESSAGE, /the decisions and writing stay yours/);
+  assert.doesNotMatch(DEMO_OPENING_MESSAGE, /Where would you like to begin/);
 });
 
 test("the student workspace presents two clearly described ways to use the same coach", () => {
@@ -452,10 +456,11 @@ test("the demo uses the original waiting animation and context-neutral learner l
   );
 
   assert.match(component, /import \{ TypingIndicator \}/);
-  assert.match(component, /<TypingIndicator \/>/);
-  assert.match(component, /aria-label="The AI coach is responding">\s*<CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" decorative \/>\s*<TypingIndicator \/>/);
+  assert.match(component, /<TypingIndicator withThoughtTrail \/>/);
+  assert.match(component, /aria-label="The AI coach is responding">\s*<CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" decorative \/>\s*<TypingIndicator withThoughtTrail \/>/);
   assert.doesNotMatch(component, /considering your reasoning/i);
   assert.match(component, /content: DEMO_OPENING_MESSAGE/);
+  assert.match(component, /Choose a starting point, or ask your own question below\./);
   assert.match(component, /Connecting the live session/);
   assert.match(component, /Ask a question, share an idea, or paste something you want to discuss/);
   assert.match(component, /I’m new to this\. What exactly do I need to do\?/);

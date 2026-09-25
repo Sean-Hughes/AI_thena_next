@@ -2244,7 +2244,7 @@ function LearnerView({
           ))}
           {learnerMessageCount === 0 && ready ? (
             <div className="ml-12 max-w-2xl pt-1">
-              <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[#8b8b84]">Where would you like to begin?</p>
+              <p className="mb-3 text-sm font-medium text-[#526560]">Choose a starting point, or ask your own question below.</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <QuickPrompt label="Help me understand the assignment" onClick={() => onSend("I’m new to this. What exactly do I need to do?")} />
                 <QuickPrompt label="Explain the key concepts and skills" onClick={() => onSend("I’m not sure I understand the main concepts yet. Can we start there?")} />
@@ -2255,9 +2255,9 @@ function LearnerView({
             </div>
           ) : null}
           {awaitingFirstText ? (
-            <div className="flex items-start gap-3" role="status" aria-label="The AI coach is responding">
+            <div className="flex items-start gap-6" role="status" aria-label="The AI coach is responding">
               <CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" decorative />
-              <TypingIndicator />
+              <TypingIndicator withThoughtTrail />
             </div>
           ) : null}
           <div ref={conversationEndRef} aria-hidden />
