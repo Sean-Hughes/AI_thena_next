@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
-import { ListenToReply } from "@/components/chat/browser-voice";
+import { VoiceConversation } from "@/components/chat/voice-conversation";
 import { useRecordedVoiceInput, VoiceWaveform } from "@/components/chat/recorded-voice";
 import { isSubstantiveResponse } from "@/lib/attempt-tracker";
 import { isHelpRequest } from "@/lib/learner-experience";
@@ -985,6 +985,7 @@ export function AssignmentDemo() {
     setError(null);
 
     const assistantId = messageId();
+    let assistantText = "";
     setMessages((current) => [
       ...current,
       { id: assistantId, role: "assistant", content: "" },
@@ -1036,6 +1037,7 @@ export function AssignmentDemo() {
           done = result.done;
           if (result.value) {
             const chunk = decoder.decode(result.value, { stream: !done });
+            assistantText += chunk;
             if (chunk) receivedText = true;
             setMessages((current) =>
               current.map((message) =>
@@ -1051,6 +1053,7 @@ export function AssignmentDemo() {
             "The AI coach returned an empty response. Please try again."
           );
         }
+        if (!assistantText.trim()) throw new DemoChatRequestError("The AI coach returned an empty response. Please try again.");
         if (options?.workVersionId) setDiscussionWorkVersionId(null);
         if (options?.controlAction === "more_support") {
           setSupportMode("adaptive");
@@ -1096,10 +1099,11 @@ export function AssignmentDemo() {
             ? chatError.message
             : "The live AI response failed. No simulated response has been substituted."
         );
+        return null;
       } finally {
         setIsSending(false);
       }
-      return;
+      return assistantText;
     }
   }
 
@@ -1505,7 +1509,7 @@ export function AssignmentDemo() {
                 onDiscussWork={discussWorkFeedback}
                 onDismissWorkDiscussion={() => setDiscussionWorkVersionId(null)}
                 onInput={setInput}
-                onSend={(content) => void sendMessage(content, discussionWorkVersionId ? { workVersionId: discussionWorkVersionId } : undefined)}
+                onSend={(content) => sendMessage(content, discussionWorkVersionId ? { workVersionId: discussionWorkVersionId } : undefined)}
                 onMoreSupport={requestMoreSupport}
                 onReducedSupport={beginReducedSupportCheck}
                 onProgressReview={() => void requestProgressReview()}
@@ -1929,7 +1933,7 @@ function LearnerView({
   onDiscussWork: (version: StudentWorkVersionView) => void;
   onDismissWorkDiscussion: () => void;
   onInput: (value: string) => void;
-  onSend: (value: string) => void;
+  onSend: (value: string) => Promise<string | null | undefined>;
   onMoreSupport: () => void;
   onReducedSupport: () => void;
   onProgressReview: () => void;
@@ -1951,6 +1955,7 @@ function LearnerView({
   const [editingSystem, setEditingSystem] = useState(false);
   const [assignmentDetailsOpen, setAssignmentDetailsOpen] = useState(false);
   const [voiceDisclosureOpen, setVoiceDisclosureOpen] = useState(false);
+  const [voiceConversationOpen, setVoiceConversationOpen] = useState(false);
   const assignmentToggleRef = useRef<HTMLButtonElement>(null);
   const latestWork = workVersions[0];
   const workHasChanged = latestWork && hasStudentWorkChanged(workDraft, latestWork.content);
@@ -2287,6 +2292,7 @@ function LearnerView({
                 {voice.supported && ready ? <>
                   <button type="button" onClick={() => setVoiceDisclosureOpen((open) => !open)} disabled={isSending} aria-label="About voice input" aria-expanded={voiceDisclosureOpen} aria-controls="voice-input-information" title="About voice input" className="flex h-9 w-9 items-center justify-center rounded-full text-[#667b78] transition hover:bg-[#edf5f3] hover:text-[#155f64] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4"><circle cx="12" cy="12" r="9" /><path strokeLinecap="round" d="M12 11v5m0-8h.01" /></svg></button>
                   <button type="button" onClick={() => { setVoiceDisclosureOpen(false); void voice.start(); }} disabled={isSending} aria-label="Record a voice message" title="Record a voice message" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#155f64] transition hover:bg-[#edf5f3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8" /></svg></button>
+                  {studentSessionId && capabilityToken ? <button type="button" onClick={() => { setVoiceDisclosureOpen(false); setVoiceConversationOpen(true); }} disabled={isSending} aria-label="Start a voice conversation" title="Start a voice conversation" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#155f64] transition hover:bg-[#edf5f3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M3 10v4m3-7v10m3-13v16m3-11v6m3-9v12m3-14v20m3-11v2" /></svg></button> : null}
                   {voiceDisclosureOpen ? <div id="voice-input-information" role="group" aria-label="About voice input" className="absolute bottom-full right-0 z-20 mb-3 w-[min(22rem,calc(100vw-3rem))] rounded-2xl border border-[#d6e5e1] bg-white p-4 text-left shadow-[0_12px_34px_rgba(19,55,52,0.14)]">
                     <p className="text-sm font-semibold text-[#263d3a]">Speak your message</p>
                     <p className="mt-1 text-xs leading-5 text-[#526560]">Record a short message. Choose ✓ to send the audio through Vercel AI Gateway to Google for transcription, or × to discard it. AI_thena does not save the recording. Review or edit the text before you choose Send.</p>
@@ -2297,6 +2303,7 @@ function LearnerView({
               </div>
             </div>}
           </form>
+          {voiceConversationOpen && studentSessionId && capabilityToken ? <VoiceConversation studentSessionId={studentSessionId} capabilityToken={capabilityToken} onSend={onSend} onClose={() => setVoiceConversationOpen(false)} /> : null}
           {latestWork?.reviewedAt ? <button type="button" onClick={() => onLearnerTab("work")} className="mt-3 text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/25 underline-offset-4">Return to work version {latestWork.versionNumber}</button> : null}
           {learnerMessageCount > 0 ? (
             <div className="mt-4">
@@ -2726,7 +2733,6 @@ function ConversationMessage({ message }: { message: DemoMessage }) {
       {!user ? <CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" /> : null}
       <div className={`max-w-[82%] rounded-2xl px-5 py-4 text-[15px] leading-7 ${user ? "rounded-br-sm bg-[#13677b] text-white shadow-[0_8px_22px_rgba(19,103,123,0.14)]" : "rounded-bl-sm bg-white text-[#343530] shadow-sm ring-1 ring-[#d6e5e7]"}`}>
         <SkillMarkdown>{message.content}</SkillMarkdown>
-        {!user ? <div className="flex justify-end"><ListenToReply content={message.content} /></div> : null}
       </div>
       {user ? <span className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[#e9e2d5] text-xs font-bold text-[#6d5734]">You</span> : null}
     </div>

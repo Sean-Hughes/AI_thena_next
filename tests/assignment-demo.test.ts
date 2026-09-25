@@ -56,7 +56,9 @@ test("voice is optional and keeps the learner's editable draft and explicit send
   assert.match(component, /useRecordedVoiceInput\(\{ draft: input, onDraft: onInput/);
   assert.match(component, /onChange=\{\(event\) => \{ setVoiceDisclosureOpen\(false\); onInput\(event\.target\.value\); \}\}/);
   assert.match(component, /type="submit" disabled=\{!input\.trim\(\) \|\| !ready \|\| isSending \|\| voice\.state !== "idle"\}/);
-  assert.match(component, /<ListenToReply content=\{message\.content\} \/>/);
+  assert.doesNotMatch(component, /<ListenToReply content=\{message\.content\} \/>/);
+  assert.match(component, /aria-label="Start a voice conversation"/);
+  assert.match(component, /<VoiceConversation studentSessionId=/);
   assert.match(component, /aria-label="About voice input"/);
   assert.match(component, /aria-label="Discard recording"/);
   assert.match(component, /aria-label="Finish recording and transcribe"/);
@@ -70,6 +72,20 @@ test("voice is optional and keeps the learner's editable draft and explicit send
   assert.match(route, /checkRateLimit/);
   assert.match(route, /gateway\.transcriptionModel/);
   assert.doesNotMatch(route, /hasValidGatewayCredential|process\.env\.VERCEL_OIDC_TOKEN/);
+});
+
+test("voice conversation uses Fish speech without an in-app voice picker", () => {
+  const conversation = readFileSync(new URL("../src/components/chat/voice-conversation.tsx", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../src/app/api/demo/speak/route.ts", import.meta.url), "utf8");
+  assert.match(conversation, /fetch\("\/api\/demo\/transcribe"/);
+  assert.match(conversation, /fetch\("\/api\/demo\/speak"/);
+  assert.match(conversation, /onSendRef\.current\(text\)/);
+  assert.doesNotMatch(conversation, /DEFAULT_FISH_VOICE/);
+  assert.doesNotMatch(conversation, /<select|voice picker/i);
+  assert.match(route, /gateway\.speechModel\("fish-audio\/s2\.1-pro"\)/);
+  assert.match(route, /e3cd384158934cc9a01029cd7d278634/);
+  assert.match(route, /matchesLearnerCapability/);
+  assert.match(route, /checkRateLimit/);
 });
 
 test("learner AI avatars render their approved artwork as single high-resolution images", () => {
