@@ -2255,7 +2255,8 @@ function LearnerView({
             </div>
           ) : null}
           {awaitingFirstText ? (
-            <div className="ml-11" role="status" aria-label="The AI coach is responding">
+            <div className="flex items-start gap-3" role="status" aria-label="The AI coach is responding">
+              <CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" decorative />
               <TypingIndicator />
             </div>
           ) : null}

@@ -453,6 +453,7 @@ test("the demo uses the original waiting animation and context-neutral learner l
 
   assert.match(component, /import \{ TypingIndicator \}/);
   assert.match(component, /<TypingIndicator \/>/);
+  assert.match(component, /aria-label="The AI coach is responding">\s*<CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" decorative \/>\s*<TypingIndicator \/>/);
   assert.doesNotMatch(component, /considering your reasoning/i);
   assert.match(component, /content: DEMO_OPENING_MESSAGE/);
   assert.match(component, /Connecting the live session/);
