@@ -11,18 +11,6 @@ export const maxDuration = 60;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const ALLOWED_AUDIO_TYPES = new Set(["audio/webm", "audio/mp4", "audio/mpeg", "audio/wav", "audio/ogg"]);
 
-function hasValidGatewayCredential() {
-  if (process.env.AI_GATEWAY_API_KEY?.trim()) return true;
-  const token = process.env.VERCEL_OIDC_TOKEN?.trim();
-  if (!token) return false;
-  try {
-    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")) as { exp?: number };
-    return typeof payload.exp === "number" && payload.exp * 1000 > Date.now() + 30_000;
-  } catch {
-    return false;
-  }
-}
-
 export async function POST(request: Request) {
   try {
     const form = await request.formData();
@@ -54,10 +42,6 @@ export async function POST(request: Request) {
       windowMs: 10 * 60 * 1000,
     });
     if (!rateLimit.allowed) return rateLimitExceededResponse(rateLimit);
-    if (!hasValidGatewayCredential()) {
-      return NextResponse.json({ error: "Voice transcription is temporarily unavailable. You can still type your message." }, { status: 503, headers: rateLimit.headers });
-    }
-
     const result = await transcribe({
       model: gateway.transcriptionModel("google/gemini-3.5-transcribe"),
       audio: new Uint8Array(await audio.arrayBuffer()),

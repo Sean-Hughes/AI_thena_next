@@ -69,6 +69,7 @@ test("voice is optional and keeps the learner's editable draft and explicit send
   assert.match(route, /matchesLearnerCapability/);
   assert.match(route, /checkRateLimit/);
   assert.match(route, /gateway\.transcriptionModel/);
+  assert.doesNotMatch(route, /hasValidGatewayCredential|process\.env\.VERCEL_OIDC_TOKEN/);
 });
 
 test("learner AI avatars render their approved artwork as single high-resolution images", () => {
