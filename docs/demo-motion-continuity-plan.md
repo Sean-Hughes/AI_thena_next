@@ -4,7 +4,7 @@ Status: **Stage 1 (recorded-dictation UI) implemented and awaiting Sean's review
 
 ## Current review point: recorded dictation
 
-The first pass keeps one composer control area through microphone permission, live recording, and transcription. The live waveform settles into a low, quiet line while transcription runs; the status copy changes in place, and the transcript returns to the editable composer. The ordinary toolbar and recording controls expand/collapse over about 200 ms. Reduced-motion users get immediate state changes. The transcription notice now refers to the send arrow.
+The approved refinement keeps one composer control area through microphone permission, live recording, and transcription. When no draft exists, recording replaces the otherwise empty text area with a clear “Recording” label and the live waveform. The × and ✓ are equal-sized controls; their accessible names distinguish discard from finish-and-transcribe. A pre-existing typed draft remains visible. The waveform settles into a low, quiet line while transcription runs; the transcript then returns to the editable composer. The ordinary toolbar and recording controls expand/collapse over about 200 ms. Reduced-motion users get immediate state changes. The transcription notice refers to the send arrow.
 
 | State | Visible cue | Available action | Next state |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ The first pass keeps one composer control area through microphone permission, li
 | Transcribing | Same waveform area settles; processing status remains visible | Cancel | Editable draft or an error notice |
 | Draft ready | Transcript appears in the existing textarea; send arrow is available | Edit, send, or discard text manually | Normal conversation |
 
-The desktop idle view was visually inspected, and the mobile layout was sampled. The active states were checked in source and automated tests, **not** by granting microphone permission or making a paid transcription call during this pass. Sean should test the real record → transcribe → edit flow on the live demo and comment on the feel before Stage 2 begins. No audio capture, API routing, privacy, or explicit-send behavior was intentionally changed.
+The refined recording state was visually inspected locally in the browser, including the equal-sized controls and collapsed empty draft. Automated tests, targeted lint, typecheck, and production build passed. No paid transcription call was made during this refinement. Sean should test the real record → transcribe → edit flow and comment on the feel before Stage 2 begins. No audio capture, API routing, privacy, or explicit-send behavior was intentionally changed.
 
 ## Purpose and decision
 

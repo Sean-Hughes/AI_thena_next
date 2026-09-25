@@ -2298,7 +2298,7 @@ function LearnerView({
                 <button type="button" onClick={voiceConversation.end} className="rounded-full border border-[#d6e5e1] bg-white px-4 py-2 text-xs font-semibold text-[#263d3a] hover:bg-[#edf5f3]">End voice conversation</button>
               </div>
             </div> : <>
-            <textarea
+            {voice.state === "idle" || input.trim() ? <textarea
               value={input}
               onChange={(event) => { setVoiceDisclosureOpen(false); onInput(event.target.value); }}
               onKeyDown={(event) => {
@@ -2309,9 +2309,9 @@ function LearnerView({
               }}
               rows={3}
               disabled={!ready || isSending || voice.state !== "idle"}
-              placeholder={voice.state !== "idle" ? "Your words will appear here after transcription." : connectionMode === "worked" ? "This is a pre-recorded example. Start a live run to interact." : ready ? "Ask a question, share an idea, or paste something you want to discuss…" : connectionMode === "unavailable" ? "Live AI is unavailable" : "Preparing the conversation…"}
+              placeholder={voice.state !== "idle" ? "" : connectionMode === "worked" ? "This is a pre-recorded example. Start a live run to interact." : ready ? "Ask a question, share an idea, or paste something you want to discuss…" : connectionMode === "unavailable" ? "Live AI is unavailable" : "Preparing the conversation…"}
               className="w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-6 outline-none placeholder:text-[#9a9a93] disabled:opacity-50"
-            />
+            /> : null}
             <div className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${voice.state === "idle" ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`} aria-hidden={voice.state === "idle"} inert={voice.state === "idle"}>
               <div className="min-h-0 overflow-hidden">
                 <RecordedVoiceControls state={voice.state} analyser={voice.analyser} noSignal={voice.noSignal} onCancel={voice.cancel} onFinish={voice.finish} />
