@@ -2326,7 +2326,7 @@ function LearnerView({
                     <div className="mt-3 flex justify-end"><button type="button" onClick={() => setVoiceDisclosureOpen(false)} className="rounded-full bg-[#155f64] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Got it</button></div>
                   </div> : null}
                 </> : null}
-                <button type="submit" disabled={!input.trim() || !ready || isSending || voice.state !== "idle"} className="rounded-full bg-[#155f64] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#104f53] disabled:cursor-not-allowed disabled:opacity-35">Send</button>
+                {input.trim() ? <button type="submit" disabled={!ready || isSending || voice.state !== "idle"} aria-label="Send message" title="Send message" className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#155f64] text-white transition hover:bg-[#104f53] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:cursor-not-allowed disabled:opacity-35"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M12 19V5m-6 6 6-6 6 6" /></svg></button> : null}
               </div>
             </div>}</>}
           </form>

@@ -55,7 +55,8 @@ test("voice is optional and keeps the learner's editable draft and explicit send
   const route = readFileSync(new URL("../src/app/api/demo/transcribe/route.ts", import.meta.url), "utf8");
   assert.match(component, /useRecordedVoiceInput\(\{ draft: input, onDraft: onInput/);
   assert.match(component, /onChange=\{\(event\) => \{ setVoiceDisclosureOpen\(false\); onInput\(event\.target\.value\); \}\}/);
-  assert.match(component, /type="submit" disabled=\{!input\.trim\(\) \|\| !ready \|\| isSending \|\| voice\.state !== "idle"\}/);
+  assert.match(component, /\{input\.trim\(\) \? <button type="submit" disabled=\{!ready \|\| isSending \|\| voice\.state !== "idle"\} aria-label="Send message"/);
+  assert.match(component, /<path d="M12 19V5m-6 6 6-6 6 6"/);
   assert.doesNotMatch(component, /<ListenToReply content=\{message\.content\} \/>/);
   assert.match(component, /aria-label="Start a voice conversation"/);
   assert.match(component, /useVoiceConversation\(\{ studentSessionId, capabilityToken, onSend: onVoiceSend/);
