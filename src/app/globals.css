@@ -342,6 +342,29 @@ select {
   }
 }
 
+@keyframes voice-status-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.voice-status-enter {
+  animation: voice-status-in 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-status-enter {
+    animation: none;
+  }
+}
+
 @media (max-width: 900px) {
   body.app-shell {
     background:

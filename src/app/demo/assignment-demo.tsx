@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
 import { useVoiceConversation } from "@/components/chat/voice-conversation";
 import { useRecordedVoiceInput, VoiceWaveform } from "@/components/chat/recorded-voice";
+import { RecordedVoiceControls } from "@/components/chat/recorded-voice-controls";
 import { isSubstantiveResponse } from "@/lib/attempt-tracker";
 import { isHelpRequest } from "@/lib/learner-experience";
 import {
@@ -2308,15 +2309,19 @@ function LearnerView({
               }}
               rows={3}
               disabled={!ready || isSending || voice.state !== "idle"}
-              placeholder={voice.state === "recording" ? "Speak now. Your words will appear here after you choose ✓." : voice.state === "transcribing" ? "Turning your recording into text…" : connectionMode === "worked" ? "This is a pre-recorded example. Start a live run to interact." : ready ? "Ask a question, share an idea, or paste something you want to discuss…" : connectionMode === "unavailable" ? "Live AI is unavailable" : "Preparing the conversation…"}
+              placeholder={voice.state !== "idle" ? "Your words will appear here after transcription." : connectionMode === "worked" ? "This is a pre-recorded example. Start a live run to interact." : ready ? "Ask a question, share an idea, or paste something you want to discuss…" : connectionMode === "unavailable" ? "Live AI is unavailable" : "Preparing the conversation…"}
               className="w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-6 outline-none placeholder:text-[#9a9a93] disabled:opacity-50"
             />
-            {voice.state === "recording" && voice.noSignal ? <p role="alert" className="px-3 pb-2 text-xs text-[#955341]">No microphone sound detected. Check the selected input device in your browser or computer.</p> : null}
-            {voice.state === "recording" ? <div className="flex items-center gap-3 border-t border-black/6 px-2 pt-2" role="group" aria-label="Voice recording controls">
-              <span className="h-2 w-2 flex-none rounded-full bg-[#d8705a]" aria-hidden="true" /><VoiceWaveform analyser={voice.analyser} /><button type="button" onClick={voice.cancel} aria-label="Discard recording" title="Discard recording" className="flex h-9 w-9 flex-none items-center justify-center rounded-full text-xl text-[#526560] transition hover:bg-[#edf5f3]">×</button><button type="button" onClick={voice.finish} aria-label="Finish recording and transcribe" title="Finish recording and transcribe" className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[#155f64] text-lg text-white transition hover:bg-[#104f53]">✓</button><span className="sr-only" role="status">Recording. Choose ✓ to transcribe or × to discard.</span>
-            </div> : voice.state !== "idle" ? <div className="flex items-center justify-between gap-3 border-t border-black/6 px-2 pt-2" role="status"><span className="text-xs text-[#526560]">{voice.state === "requesting" ? "Waiting for microphone permission…" : "Turning your recording into text…"}</span><button type="button" onClick={voice.cancel} className="rounded-full px-3 py-2 text-xs font-semibold text-[#155f64] hover:bg-[#edf5f3]">Cancel</button></div> : <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/6 px-2 pt-2">
-              <p role={voice.notice && ready ? "status" : undefined} className="text-[11px] leading-5 text-[#85857e]">{voice.notice && ready ? voice.notice : "Enter to send · Shift + Enter for a new line"}</p>
-              <div className="relative flex items-center gap-1.5">
+            <div className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${voice.state === "idle" ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`} aria-hidden={voice.state === "idle"} inert={voice.state === "idle"}>
+              <div className="min-h-0 overflow-hidden">
+                <RecordedVoiceControls state={voice.state} analyser={voice.analyser} noSignal={voice.noSignal} onCancel={voice.cancel} onFinish={voice.finish} />
+              </div>
+            </div>
+            <div className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${voice.state === "idle" ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`} aria-hidden={voice.state !== "idle"} inert={voice.state !== "idle"}>
+              <div className="min-h-0 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/6 px-2 pt-2">
+                  <p role={voice.notice && ready ? "status" : undefined} className="text-[11px] leading-5 text-[#85857e]">{voice.notice && ready ? voice.notice : "Enter to send · Shift + Enter for a new line"}</p>
+                  <div className="relative flex items-center gap-1.5">
                 {voice.supported && ready ? <>
                   <button type="button" onClick={() => setVoiceDisclosureOpen((open) => !open)} disabled={isSending} aria-label="About voice features" aria-expanded={voiceDisclosureOpen} aria-controls="voice-input-information" title="About voice features" className="flex h-9 w-9 items-center justify-center rounded-full text-[#667b78] transition hover:bg-[#edf5f3] hover:text-[#155f64] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4"><circle cx="12" cy="12" r="9" /><path strokeLinecap="round" d="M12 11v5m0-8h.01" /></svg></button>
                   <button type="button" onClick={() => { setVoiceDisclosureOpen(false); void voice.start(); }} disabled={isSending} aria-label="Record a voice message" title="Record a voice message" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#155f64] transition hover:bg-[#edf5f3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8" /></svg></button>
@@ -2328,8 +2333,10 @@ function LearnerView({
                   </div> : null}
                 </> : null}
                 {input.trim() ? <button type="submit" disabled={!ready || isSending || voice.state !== "idle"} aria-label="Send message" title="Send message" className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#155f64] text-white transition hover:bg-[#104f53] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:cursor-not-allowed disabled:opacity-35"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M12 19V5m-6 6 6-6 6 6" /></svg></button> : null}
+                  </div>
+                </div>
               </div>
-            </div>}</>}
+            </div></>}
           </form>
           {latestWork?.reviewedAt ? <button type="button" onClick={() => onLearnerTab("work")} className="mt-3 text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/25 underline-offset-4">Return to work version {latestWork.versionNumber}</button> : null}
           {learnerMessageCount > 0 ? (

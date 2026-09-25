@@ -1,6 +1,20 @@
 # Learner demo: motion continuity plan
 
-Status: **Planned, not implemented.** Last discussed with Sean on 25 September 2026. This is a handoff note for future work, including after chat compaction. It records decisions and a staged plan; it is not authorization to build all stages at once.
+Status: **Stage 1 (recorded-dictation UI) implemented and awaiting Sean's review.** Voice-conversation motion, the owl waiting-to-reply handoff, and optional microinteractions are not implemented. Last updated 25 September 2026. This is a handoff note for future work, including after chat compaction. Sean authorized step-by-step implementation, with a review of each major change before proceeding.
+
+## Current review point: recorded dictation
+
+The first pass keeps one composer control area through microphone permission, live recording, and transcription. The live waveform settles into a low, quiet line while transcription runs; the status copy changes in place, and the transcript returns to the editable composer. The ordinary toolbar and recording controls expand/collapse over about 200 ms. Reduced-motion users get immediate state changes. The transcription notice now refers to the send arrow.
+
+| State | Visible cue | Available action | Next state |
+| --- | --- | --- | --- |
+| Idle | Normal composer with microphone and speech-wave controls | Type, dictate, or start voice conversation | Requesting permission or another chosen action |
+| Requesting | Reserved waveform area and permission status | Cancel | Recording, idle, or an error notice |
+| Recording | Live waveform, recording dot, × and ✓ | Discard or finish for transcription | Idle or transcribing |
+| Transcribing | Same waveform area settles; processing status remains visible | Cancel | Editable draft or an error notice |
+| Draft ready | Transcript appears in the existing textarea; send arrow is available | Edit, send, or discard text manually | Normal conversation |
+
+The desktop idle view was visually inspected, and the mobile layout was sampled. The active states were checked in source and automated tests, **not** by granting microphone permission or making a paid transcription call during this pass. Sean should test the real record → transcribe → edit flow on the live demo and comment on the feel before Stage 2 begins. No audio capture, API routing, privacy, or explicit-send behavior was intentionally changed.
 
 ## Purpose and decision
 
@@ -22,7 +36,7 @@ Sean's desired end state is a natural text-and-voice conversation with the AI co
 
 ## Candidate motion, in priority order
 
-1. **Recorded dictation — worth doing first.** The microphone action should visibly lead to recording in the same composer; the waveform should settle into a brief transcription state, then the editable text should appear in place. Cancel, confirm, empty-audio, permission-denied, and failure states must remain obvious. This is visual continuity, not a change to audio or sending behavior.
+1. **Recorded dictation — implemented, review pending.** The microphone action should visibly lead to recording in the same composer; the waveform should settle into a brief transcription state, then the editable text should appear in place. Cancel, confirm, empty-audio, permission-denied, and failure states must remain obvious. This is visual continuity, not a change to audio or sending behavior.
 2. **Voice conversation — worth doing second.** The speech-wave action should lead into the existing in-composer listening area. The same area should change legibly through listening, transcribing, coach thinking, and coach speaking, with clear stop/end controls and readable status text throughout. Do not conceal latency with a fake animation or make a control switch its meaning under the pointer.
 3. **Owl waiting to reply — worth doing after voice states.** Keep the thought bubble and eventual reply spatially connected. A short transition may replace the three dots with the first text, but streamed text must remain readable and must not overlap exiting dots.
 4. **Mode selector and progress review — optional.** A restrained selection-indicator movement or panel expansion may clarify navigation. Test whether it actually improves comprehension before adding it.
@@ -37,7 +51,7 @@ Sean's desired end state is a natural text-and-voice conversation with the AI co
 
 ## Step-by-step implementation plan
 
-Each step is a separate review point. Complete and check one before starting the next; Sean has not yet approved implementation of this plan.
+Each major change is a separate review point. Sean authorized step-by-step work, not an unattended implementation of every stage. Stop after each major change for his reaction before proceeding.
 
 1. **Capture a baseline.** Inspect the current desktop and mobile learner composer in idle, recording, transcribing, error, voice-conversation, waiting, and reply states. Record screenshots or a short local capture where practical. Check reduced-motion and keyboard behavior. Avoid paid model calls when a mocked response can exercise a UI state.
 2. **Specify motion tokens and state transitions.** Make a small state map for each control: trigger, visible label, shape/size change, cancel or interrupt action, and next state. Use short, restrained transitions (initial design target roughly 120–220 ms, with at most a tiny overshoot); real loading duration remains determined by the service. Define an immediate/no-motion version for `prefers-reduced-motion`.
@@ -59,4 +73,4 @@ FFmpeg is installed locally, but Python `numpy` and Playwright are not currently
 
 ## Rehydration and repository caution
 
-Read this file with the current source before resuming. This note is an intended direction, not evidence that the motion features are built. The older root `README.md` and `NEXT_PROTOTYPE.md` contain stale statements about repository/deployment ownership; verify live remotes and Vercel linkage rather than copying those statements. At the time of this note, the local repository had both `origin` (older `shughes-mp/AI_thena_next`) and `sean-hughes` (`Sean-Hughes/AI_thena_next`) remotes; current work was being pushed to `sean-hughes`, with `https://ai-thena-next.vercel.app/demo?view=learner` as the production learner URL. Recheck before any future push.
+Read this file with the current source before resuming. Stage 1 is implemented but awaits Sean's experiential review; later stages remain proposals. The older root `README.md` and `NEXT_PROTOTYPE.md` contain stale statements about repository/deployment ownership; verify live remotes and Vercel linkage rather than copying those statements. At the time of this note, the local repository had both `origin` (older `shughes-mp/AI_thena_next`) and `sean-hughes` (`Sean-Hughes/AI_thena_next`) remotes; current work was being pushed to `sean-hughes`, with `https://ai-thena-next.vercel.app/demo?view=learner` as the production learner URL. Recheck before any future push.

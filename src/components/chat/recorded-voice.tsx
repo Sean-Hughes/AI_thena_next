@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type VoiceState = "idle" | "requesting" | "recording" | "transcribing";
+export type RecordedVoiceState = "idle" | "requesting" | "recording" | "transcribing";
 const MAX_RECORDING_MS = 90_000;
 
 function appendTranscript(draft: string, transcript: string) {
@@ -71,7 +71,7 @@ export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionI
   capabilityToken: string | null;
 }) {
   const [supported, setSupported] = useState(false);
-  const [state, setState] = useState<VoiceState>("idle");
+  const [state, setState] = useState<RecordedVoiceState>("idle");
   const [notice, setNotice] = useState<string | null>(null);
   const [noSignal, setNoSignal] = useState(false);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
@@ -240,7 +240,7 @@ export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionI
       if (generation !== generationRef.current) return;
       if (!payload.text?.trim()) throw new Error("I couldn't make out any words. Please try again or type your message.");
       onDraftRef.current(appendTranscript(draftRef.current, payload.text));
-      setNotice("Transcription added. Review or edit it, then choose Send.");
+      setNotice("Transcription added. Review or edit it, then use the send arrow.");
     } catch (error) {
       if (generation !== generationRef.current) return;
       setNotice(controller.signal.aborted

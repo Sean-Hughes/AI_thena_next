@@ -56,6 +56,8 @@ test("the student workspace presents two clearly described ways to use the same 
 test("voice is optional and keeps the learner's editable draft and explicit send step", () => {
   const component = readFileSync(new URL("../src/app/demo/assignment-demo.tsx", import.meta.url), "utf8");
   const voice = readFileSync(new URL("../src/components/chat/recorded-voice.tsx", import.meta.url), "utf8");
+  const controls = readFileSync(new URL("../src/components/chat/recorded-voice-controls.tsx", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
   const route = readFileSync(new URL("../src/app/api/demo/transcribe/route.ts", import.meta.url), "utf8");
   assert.match(component, /useRecordedVoiceInput\(\{ draft: input, onDraft: onInput/);
   assert.match(component, /onChange=\{\(event\) => \{ setVoiceDisclosureOpen\(false\); onInput\(event\.target\.value\); \}\}/);
@@ -65,13 +67,19 @@ test("voice is optional and keeps the learner's editable draft and explicit send
   assert.match(component, /aria-label="Start a voice conversation"/);
   assert.match(component, /useVoiceConversation\(\{ studentSessionId, capabilityToken, onSend: onVoiceSend/);
   assert.match(component, /aria-label="About voice features"/);
-  assert.match(component, /aria-label="Discard recording"/);
-  assert.match(component, /aria-label="Finish recording and transcribe"/);
-  assert.match(component, /<VoiceWaveform analyser=\{voice\.analyser\} \/>/);
+  assert.match(component, /<RecordedVoiceControls state=\{voice\.state\} analyser=\{voice\.analyser\}/);
+  assert.match(component, /grid-rows-\[0fr\] opacity-0/);
+  assert.match(component, /inert=\{voice\.state === "idle"\}/);
+  assert.match(controls, /aria-label="Discard recording"/);
+  assert.match(controls, /aria-label="Finish recording and transcribe"/);
+  assert.match(controls, /<VoiceWaveform analyser=\{analyser\} \/>/);
+  assert.match(controls, /scale-y-\[0\.18\] opacity-45/);
+  assert.match(styles, /prefers-reduced-motion: reduce/);
   assert.match(voice, /navigator\.mediaDevices\.getUserMedia\(\{ audio: true \}\)/);
   assert.match(voice, /new MediaRecorder\(stream/);
   assert.match(voice, /fetch\("\/api\/demo\/transcribe"/);
   assert.match(voice, /onDraftRef\.current\(appendTranscript\(draftRef\.current, payload\.text\)\)/);
+  assert.match(voice, /use the send arrow/);
   assert.doesNotMatch(voice, /onSend\(/);
   assert.match(route, /matchesLearnerCapability/);
   assert.match(route, /checkRateLimit/);
