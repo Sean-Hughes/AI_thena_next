@@ -49,6 +49,17 @@ test("the student workspace presents two clearly described ways to use the same 
   assert.match(component, /latest\.content/);
 });
 
+test("voice is optional and keeps the learner's editable draft and explicit send step", () => {
+  const component = readFileSync(new URL("../src/app/demo/assignment-demo.tsx", import.meta.url), "utf8");
+  const voice = readFileSync(new URL("../src/components/chat/browser-voice.tsx", import.meta.url), "utf8");
+  assert.match(component, /useBrowserDictation\(input, onInput, ready && !isSending\)/);
+  assert.match(component, /onChange=\{\(event\) => \{ dictation\.abort\(\); onInput\(event\.target\.value\); \}\}/);
+  assert.match(component, /type="submit" disabled=\{!input\.trim\(\) \|\| !ready \|\| isSending\}/);
+  assert.match(component, /<ListenToReply content=\{message\.content\} \/>/);
+  assert.match(voice, /onDraftRef\.current\(appendTranscript\(originalDraft, finalText\)\)/);
+  assert.doesNotMatch(voice, /onSend|fetch\(/);
+});
+
 test("learner AI avatars render their approved artwork as single high-resolution images", () => {
   const component = readFileSync(new URL("../src/app/demo/assignment-demo.tsx", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");

@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
+import { ListenToReply, useBrowserDictation } from "@/components/chat/browser-voice";
 import { isSubstantiveResponse } from "@/lib/attempt-tracker";
 import { isHelpRequest } from "@/lib/learner-experience";
 import {
@@ -1940,6 +1941,7 @@ function LearnerView({
   onReset: () => void;
 }) {
   const ready = connectionMode === "live" && !readOnly;
+  const dictation = useBrowserDictation(input, onInput, ready && !isSending);
   const conversationEndRef = useRef<HTMLDivElement>(null);
   const conversationHasRenderedRef = useRef(false);
   const latestProgressReview = progressReviews.at(-1) ?? null;
@@ -2258,13 +2260,14 @@ function LearnerView({
           {error && connectionMode !== "unavailable" ? <p className="mb-3 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">{error}</p> : null}
           {progressReviewError ? <p className="mb-3 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900" role="alert">{progressReviewError}</p> : null}
           {progressReviewNotice ? <p className="mb-3 rounded-xl bg-[#f1f8f7] px-4 py-3 text-xs leading-5 text-[#155f64]" role="status">{progressReviewNotice}</p> : null}
-          <form onSubmit={(event) => { event.preventDefault(); void onSend(input); }} className="rounded-2xl border border-black/12 bg-[#fbfaf7] p-2 transition focus-within:border-[#155f64]/45 focus-within:ring-4 focus-within:ring-[#155f64]/8">
+          <form onSubmit={(event) => { event.preventDefault(); dictation.abort(); void onSend(input); }} className="rounded-2xl border border-black/12 bg-[#fbfaf7] p-2 transition focus-within:border-[#155f64]/45 focus-within:ring-4 focus-within:ring-[#155f64]/8">
             <textarea
               value={input}
-              onChange={(event) => onInput(event.target.value)}
+              onChange={(event) => { dictation.abort(); onInput(event.target.value); }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
+                  dictation.abort();
                   void onSend(input);
                 }
               }}
@@ -2275,9 +2278,14 @@ function LearnerView({
             />
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/6 px-2 pt-2">
               <p className="text-[11px] text-[#85857e]">Enter to send · Shift + Enter for a new line</p>
-              <button type="submit" disabled={!input.trim() || !ready || isSending} className="rounded-full bg-[#155f64] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#104f53] disabled:cursor-not-allowed disabled:opacity-35">Send</button>
+              <div className="flex items-center gap-2">
+                {dictation.supported && ready ? <button type="button" onClick={dictation.toggle} disabled={isSending} aria-pressed={dictation.listening} aria-label={dictation.listening ? "Stop dictation" : "Dictate a message"} title={dictation.listening ? "Stop dictation" : "Dictate a message"} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45 ${dictation.listening ? "border-[#155f64] bg-[#e6f5f2] text-[#155f64]" : "border-[#d3dedc] bg-white text-[#155f64] hover:bg-[#edf6f4]"}`}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8" /></svg>{dictation.listening ? "Stop" : "Dictate"}</button> : null}
+                <button type="submit" disabled={!input.trim() || !ready || isSending} className="rounded-full bg-[#155f64] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#104f53] disabled:cursor-not-allowed disabled:opacity-35">Send</button>
+              </div>
             </div>
           </form>
+          {dictation.notice && ready ? <p role="status" className="mt-2 text-xs leading-5 text-[#5e6763]">{dictation.notice}</p> : null}
+          {dictation.supported && ready ? <p className="mt-2 text-[11px] leading-5 text-[#85857e]">Dictation may use your browser’s speech service. Review and edit the text before sending.</p> : null}
           {latestWork?.reviewedAt ? <button type="button" onClick={() => onLearnerTab("work")} className="mt-3 text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/25 underline-offset-4">Return to work version {latestWork.versionNumber}</button> : null}
           {learnerMessageCount > 0 ? (
             <div className="mt-4">
@@ -2707,6 +2715,7 @@ function ConversationMessage({ message }: { message: DemoMessage }) {
       {!user ? <CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" /> : null}
       <div className={`max-w-[82%] rounded-2xl px-5 py-4 text-[15px] leading-7 ${user ? "rounded-br-sm bg-[#13677b] text-white shadow-[0_8px_22px_rgba(19,103,123,0.14)]" : "rounded-bl-sm bg-white text-[#343530] shadow-sm ring-1 ring-[#d6e5e7]"}`}>
         <SkillMarkdown>{message.content}</SkillMarkdown>
+        {!user ? <ListenToReply content={message.content} /> : null}
       </div>
       {user ? <span className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[#e9e2d5] text-xs font-bold text-[#6d5734]">You</span> : null}
     </div>
