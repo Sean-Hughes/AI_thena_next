@@ -59,6 +59,7 @@ export function useBrowserDictation(draft: string, onDraft: (value: string) => v
       recognitionRef.current = null;
     }
     setListening(false);
+    setNotice(null);
   }
 
   useEffect(() => {
@@ -89,6 +90,7 @@ export function useBrowserDictation(draft: string, onDraft: (value: string) => v
     }
     const recognition = new Constructor();
     const originalDraft = draftRef.current;
+    let failed = false;
     recognition.lang = navigator.language || "en-US";
     recognition.continuous = true;
     recognition.interimResults = false;
@@ -100,6 +102,7 @@ export function useBrowserDictation(draft: string, onDraft: (value: string) => v
       onDraftRef.current(appendTranscript(originalDraft, finalText));
     };
     recognition.onerror = (event) => {
+      failed = true;
       const messages: Record<string, string> = {
         "not-allowed": "Microphone access was blocked. Allow it in your browser settings, or type your message.",
         "audio-capture": "No microphone was found. You can type your message instead.",
@@ -111,6 +114,7 @@ export function useBrowserDictation(draft: string, onDraft: (value: string) => v
     recognition.onend = () => {
       recognitionRef.current = null;
       setListening(false);
+      if (!failed) setNotice("Dictation stopped. Review the text before sending.");
     };
     try {
       recognition.start();
@@ -166,8 +170,9 @@ export function ListenToReply({ content }: { content: string }) {
 
   return (
     <button type="button" onClick={toggle} aria-label={speaking ? "Stop reading AI reply" : "Listen to AI reply"} aria-pressed={speaking}
-      className="mt-3 rounded-md text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/30 underline-offset-4 hover:decoration-[#155f64] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64]">
-      {speaking ? "Stop listening" : "Listen to reply"}
+      className="mt-3 inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs font-medium text-[#61736f] transition hover:bg-[#f0f7f5] hover:text-[#155f64] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64]">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M11 5 6.5 9H3v6h3.5l4.5 4V5Z" /><path d="M15 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12" /></svg>
+      {speaking ? "Stop reading" : "Listen"}
     </button>
   );
 }

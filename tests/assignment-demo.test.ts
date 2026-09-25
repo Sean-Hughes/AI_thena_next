@@ -53,9 +53,12 @@ test("voice is optional and keeps the learner's editable draft and explicit send
   const component = readFileSync(new URL("../src/app/demo/assignment-demo.tsx", import.meta.url), "utf8");
   const voice = readFileSync(new URL("../src/components/chat/browser-voice.tsx", import.meta.url), "utf8");
   assert.match(component, /useBrowserDictation\(input, onInput, ready && !isSending\)/);
-  assert.match(component, /onChange=\{\(event\) => \{ dictation\.abort\(\); onInput\(event\.target\.value\); \}\}/);
+  assert.match(component, /onChange=\{\(event\) => \{ setVoiceDisclosureOpen\(false\); dictation\.abort\(\); onInput\(event\.target\.value\); \}\}/);
   assert.match(component, /type="submit" disabled=\{!input\.trim\(\) \|\| !ready \|\| isSending\}/);
   assert.match(component, /<ListenToReply content=\{message\.content\} \/>/);
+  assert.match(component, /aria-label="About voice input"/);
+  assert.match(component, /Stop dictation/);
+  assert.doesNotMatch(component, /Dictation may use your browser’s speech service\. Review and edit the text before sending\.<\/p>/);
   assert.match(voice, /onDraftRef\.current\(appendTranscript\(originalDraft, finalText\)\)/);
   assert.doesNotMatch(voice, /onSend|fetch\(/);
 });
