@@ -58,6 +58,8 @@ test("voice is optional and keeps the learner's editable draft and explicit send
   assert.match(component, /<ListenToReply content=\{message\.content\} \/>/);
   assert.match(component, /aria-label="About voice input"/);
   assert.match(component, /Stop dictation/);
+  assert.match(component, /onClick=\{\(\) => \{ setVoiceDisclosureOpen\(false\); dictation\.toggle\(\); \}\}/);
+  assert.doesNotMatch(component, /voiceDisclosureSeen|Start dictation/);
   assert.doesNotMatch(component, /Dictation may use your browser’s speech service\. Review and edit the text before sending\.<\/p>/);
   assert.match(voice, /onDraftRef\.current\(appendTranscript\(originalDraft, finalText\)\)/);
   assert.doesNotMatch(voice, /onSend|fetch\(/);

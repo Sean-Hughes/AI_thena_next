@@ -58,7 +58,6 @@ type StoredProgressReview = LearnerProgressReview & {
 const SKILL_TOKEN_PATTERN = /(#[A-Za-z][A-Za-z0-9_-]*)/g;
 const CHAT_RESPONSE_TIMEOUT_MS = 30_000;
 const SESSION_START_TIMEOUT_MS = 20_000;
-const VOICE_DISCLOSURE_KEY = "ai-thena-voice-disclosure-seen";
 
 type RestoredDemoRun = {
   studentSessionId: string;
@@ -1950,16 +1949,7 @@ function LearnerView({
   const [editingSystem, setEditingSystem] = useState(false);
   const [assignmentDetailsOpen, setAssignmentDetailsOpen] = useState(false);
   const [voiceDisclosureOpen, setVoiceDisclosureOpen] = useState(false);
-  const [voiceDisclosureSeen, setVoiceDisclosureSeen] = useState(false);
   const assignmentToggleRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    try {
-      setVoiceDisclosureSeen(window.localStorage.getItem(VOICE_DISCLOSURE_KEY) === "1");
-    } catch {
-      // Storage can be unavailable; the explanation remains available each visit.
-    }
-  }, []);
   const latestWork = workVersions[0];
   const workHasChanged = latestWork && hasStudentWorkChanged(workDraft, latestWork.content);
   const currentFocus = discussionWorkVersion
@@ -2292,11 +2282,11 @@ function LearnerView({
               <div className="relative flex items-center gap-1.5">
                 {dictation.supported && ready ? <>
                   <button type="button" onClick={() => setVoiceDisclosureOpen((open) => !open)} disabled={isSending} aria-label="About voice input" aria-expanded={voiceDisclosureOpen} aria-controls="voice-input-information" title="About voice input" className="flex h-9 w-9 items-center justify-center rounded-full text-[#667b78] transition hover:bg-[#edf5f3] hover:text-[#155f64] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4"><circle cx="12" cy="12" r="9" /><path strokeLinecap="round" d="M12 11v5m0-8h.01" /></svg></button>
-                  <button type="button" onClick={() => { if (dictation.listening || voiceDisclosureSeen) dictation.toggle(); else setVoiceDisclosureOpen(true); }} disabled={isSending} aria-pressed={dictation.listening} aria-label={dictation.listening ? "Stop dictation" : "Dictate a message"} title={dictation.listening ? "Stop dictation" : "Dictate a message"} className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45 ${dictation.listening ? "bg-[#dff2ef] px-3 text-[#155f64]" : "w-9 text-[#155f64] hover:bg-[#edf5f3]"}`}>{dictation.listening ? <><span aria-hidden="true" className="h-2.5 w-2.5 rounded-[2px] bg-current" />Stop dictation</> : <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8" /></svg>}</button>
+                  <button type="button" onClick={() => { setVoiceDisclosureOpen(false); dictation.toggle(); }} disabled={isSending} aria-pressed={dictation.listening} aria-label={dictation.listening ? "Stop dictation" : "Dictate a message"} title={dictation.listening ? "Stop dictation" : "Dictate a message"} className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45 ${dictation.listening ? "bg-[#dff2ef] px-3 text-[#155f64]" : "w-9 text-[#155f64] hover:bg-[#edf5f3]"}`}>{dictation.listening ? <><span aria-hidden="true" className="h-2.5 w-2.5 rounded-[2px] bg-current" />Stop dictation</> : <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8" /></svg>}</button>
                   {voiceDisclosureOpen ? <div id="voice-input-information" role="group" aria-label="About voice input" className="absolute bottom-full right-0 z-20 mb-3 w-[min(22rem,calc(100vw-3rem))] rounded-2xl border border-[#d6e5e1] bg-white p-4 text-left shadow-[0_12px_34px_rgba(19,55,52,0.14)]">
                     <p className="text-sm font-semibold text-[#263d3a]">Speak your message</p>
                     <p className="mt-1 text-xs leading-5 text-[#526560]">Your browser may use its speech service to turn audio into text. AI_thena only receives the text you choose to send. You can review or edit it first.</p>
-                    <div className="mt-3 flex items-center justify-end gap-3"><button type="button" onClick={() => setVoiceDisclosureOpen(false)} className="text-xs font-semibold text-[#61736f] hover:underline">Not now</button><button type="button" onClick={() => { setVoiceDisclosureSeen(true); try { window.localStorage.setItem(VOICE_DISCLOSURE_KEY, "1"); } catch {} setVoiceDisclosureOpen(false); dictation.toggle(); }} className="rounded-full bg-[#155f64] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Start dictation</button></div>
+                    <div className="mt-3 flex justify-end"><button type="button" onClick={() => setVoiceDisclosureOpen(false)} className="rounded-full bg-[#155f64] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Got it</button></div>
                   </div> : null}
                 </> : null}
                 <button type="submit" disabled={!input.trim() || !ready || isSending} className="rounded-full bg-[#155f64] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#104f53] disabled:cursor-not-allowed disabled:opacity-35">Send</button>
