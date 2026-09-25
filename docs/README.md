@@ -1,5 +1,9 @@
 # AI_thena Product And Implementation Documents
 
+## Current Learner Demo UX Planning
+
+[Motion continuity plan](demo-motion-continuity-plan.md) records the proposed, not-yet-implemented learner voice and coach-response motion work, its staged review plan, and what should not be borrowed from a UI motion-showcase reference.
+
 ## Phase 0: Baseline
 
 [Phase 0](phase-0/README.md) records the current architecture, terminology gaps, recommendation traceability, test baseline, fixtures, and risks.
