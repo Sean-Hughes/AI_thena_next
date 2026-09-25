@@ -28,6 +28,14 @@ adaptive-support, diagnostic, summary, and teaching-brief paths. Colleagues
 start with a fresh run. A separate owner workspace at `/demo/workspace` can
 find saved runs, resume or explicitly take over a run, and create a prepared instructor example
 without putting those controls in the colleague experience.
+
+The learner composer also supports recorded voice input. The browser records up
+to 90 seconds and shows a live waveform. The learner can discard the recording
+or confirm it for batch transcription through Vercel AI Gateway
+(`google/gemini-3.5-transcribe`), edit the resulting draft, and explicitly Send.
+Audio is processed in memory; the app does not save recordings. For local voice
+testing, set `AI_GATEWAY_API_KEY` in `.env.local` or refresh the project's Vercel
+OIDC token. Typed chat remains available without Gateway credentials.
 The live learner may begin with the instructions, foundational concepts and
 skills, system selection, or their own work; no system is predetermined.
 If no model key is configured, the demo reports that limitation explicitly
