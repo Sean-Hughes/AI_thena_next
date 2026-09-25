@@ -34,7 +34,8 @@ export async function POST(request: Request) {
     const rateLimit = checkRateLimit(request, {
       scope: "assignment-demo-speech",
       identifier: student.id,
-      limit: 20,
+      // A normal voice turn may use two sentence-sized speech requests.
+      limit: 40,
       windowMs: 10 * 60 * 1000,
     });
     if (!rateLimit.allowed) return rateLimitExceededResponse(rateLimit);

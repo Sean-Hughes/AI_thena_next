@@ -2,9 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type VoiceConversationPhase = "idle" | "permission" | "listening" | "transcribing" | "thinking" | "speaking" | "error";
-const SILENCE_AFTER_SPEECH_MS = 3200;
-const MAX_TURN_MS = 60_000;
+export type VoiceConversationPhase = "idle" | "permission" | "listening" | "transcribing" | "thinking" | "preparingAudio" | "speaking" | "error";
+export type VoiceTurnTiming = {
+  audioMode: "full" | "chunked";
+  transcriptionMs: number;
+  coachReplyMs: number;
+  speechGenerationMs: number;
+  playbackStartMs: number;
+  speechGapMs: number;
+  totalToVoiceMs: number;
+};
+const MAX_TURN_MS = 30_000;
 
 function speechText(markdown: string) {
   return markdown
@@ -14,6 +22,38 @@ function speechText(markdown: string) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 3900);
+}
+
+function speechChunks(text: string): string[] {
+  // Use a complete opening thought, and avoid a tiny trailing audio request.
+  for (const match of text.matchAll(/[.!?](?=\s|$)/g)) {
+    const splitAt = match.index + 1;
+    if (splitAt >= 60 && splitAt <= 260 && text.length - splitAt >= 40) {
+      return [text.slice(0, splitAt).trim(), text.slice(splitAt).trim()];
+    }
+  }
+  return [text];
+}
+
+async function requestSpeech(text: string, studentSessionId: string, capabilityToken: string, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch("/api/demo/speak", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify({ studentSessionId, capabilityToken, text }),
+  });
+  if (!response.ok) {
+    const failure = await response.json().catch(() => ({}));
+    throw new Error(failure.error || "Voice replies are temporarily unavailable.");
+  }
+  return response.blob();
+}
+
+async function requestTranscription(form: FormData, signal: AbortSignal): Promise<string> {
+  const response = await fetch("/api/demo/transcribe", { method: "POST", body: form, signal });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Transcription failed.");
+  return String(result.text || "").trim();
 }
 
 export function useVoiceConversation({ studentSessionId, capabilityToken, onSend, enabled }: {
@@ -26,6 +66,7 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const [error, setError] = useState("");
   const [noSignal, setNoSignal] = useState(false);
+  const [timings, setTimings] = useState<VoiceTurnTiming[]>([]);
   const generationRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
@@ -36,6 +77,7 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
   const requestRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playbackResolveRef = useRef<(() => void) | null>(null);
+  const skipSpeechRef = useRef(false);
   const objectUrlRef = useRef<string | null>(null);
   const onSendRef = useRef(onSend);
   useEffect(() => { onSendRef.current = onSend; }, [onSend]);
@@ -70,6 +112,17 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
     setPhase("idle");
   }, [cleanup]);
 
+  const stopSpeech = useCallback(() => {
+    if (phase !== "speaking" || !audioRef.current) return;
+    // Resolve only this playback wait. The conversation loop then starts listening again.
+    skipSpeechRef.current = true;
+    requestRef.current?.abort();
+    audioRef.current.pause();
+    const resolvePlayback = playbackResolveRef.current;
+    playbackResolveRef.current = null;
+    resolvePlayback?.();
+  }, [phase]);
+
   useEffect(() => { if (!enabled) end(); }, [enabled, end]);
   useEffect(() => () => cleanup(), [cleanup]);
   useEffect(() => {
@@ -90,7 +143,6 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
       recorderRef.current = recorder;
       const chunks: Blob[] = [];
       let started = false;
-      let speechAt = 0;
       const turnStartedAt = Date.now();
       const samples = new Uint8Array(meter.frequencyBinCount);
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
@@ -114,9 +166,14 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
         for (const sample of samples) { const value = (sample - 128) / 128; sum += value * value; }
         const rms = Math.sqrt(sum / samples.length);
         const now = Date.now();
-        if (rms > 0.025) { started = true; speechAt = now; setNoSignal(false); }
+        if (rms > 0.025) { started = true; setNoSignal(false); }
         else if (!started && now - turnStartedAt > 5000) setNoSignal(true);
-        if ((started && now - speechAt > SILENCE_AFTER_SPEECH_MS) || now - turnStartedAt > MAX_TURN_MS) recorder.stop();
+        // Silence does not end a turn; the learner explicitly chooses Done speaking.
+        // Keep the recording-length safety cap so an abandoned microphone cannot run indefinitely.
+        if (now - turnStartedAt > MAX_TURN_MS) {
+          if (started) recorder.stop();
+          else reject(new Error("No speech was detected. Please try again or type your message."));
+        }
       }, 70);
     });
   }
@@ -131,6 +188,7 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
           continue;
         }
         if (!recording.size) continue;
+        const turnReadyAt = performance.now();
         streamRef.current?.getAudioTracks().forEach((track) => { track.enabled = false; });
         setPhase("transcribing");
         const controller = new AbortController();
@@ -139,43 +197,72 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
         form.set("audio", recording, recording.type.startsWith("audio/mp4") ? "message.mp4" : "message.webm");
         form.set("studentSessionId", studentSessionId!);
         form.set("capabilityToken", capabilityToken!);
-        const transcriptResponse = await fetch("/api/demo/transcribe", { method: "POST", body: form, signal: controller.signal });
-        const transcriptResult = await transcriptResponse.json();
-        if (!transcriptResponse.ok) throw new Error(transcriptResult.error || "Transcription failed.");
-        const text = String(transcriptResult.text || "").trim();
+        const text = await requestTranscription(form, controller.signal);
         if (session !== generationRef.current) return;
         if (!text) continue;
+        const transcriptionReadyAt = performance.now();
         setPhase("thinking");
         const answer = await onSendRef.current(text);
         if (session !== generationRef.current) return;
         if (!answer) throw new Error("The coach could not reply. You can try again or type your message.");
-        setPhase("speaking");
-        const speechResponse = await fetch("/api/demo/speak", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({ studentSessionId, capabilityToken, text: speechText(answer) }),
-        });
-        if (!speechResponse.ok) {
-          const failure = await speechResponse.json().catch(() => ({}));
-          throw new Error(failure.error || "Voice replies are temporarily unavailable.");
+        const coachReadyAt = performance.now();
+        setPhase("preparingAudio");
+        skipSpeechRef.current = false;
+        const fullVoice = process.env.NODE_ENV === "development" && new URLSearchParams(window.location.search).has("fullVoice");
+        const spokenText = speechText(answer);
+        const chunks = fullVoice ? [spokenText] : speechChunks(spokenText);
+        const audioMode = chunks.length > 1 ? "chunked" : "full";
+        // Settle every request immediately, including the second request while the first plays.
+        const speechRequests = chunks.map((chunk) => requestSpeech(chunk, studentSessionId!, capabilityToken!, controller.signal)
+          .then((blob) => ({ ok: true as const, blob }), (error: unknown) => ({ ok: false as const, error })));
+        let previousEndedAt: number | null = null;
+        let speechGapMs = 0;
+        for (const [index, pending] of speechRequests.entries()) {
+          const result = await pending;
+          if (session !== generationRef.current) return;
+          if (skipSpeechRef.current) break;
+          if (!result.ok) throw result.error;
+          const audioReadyAt = performance.now();
+          const url = URL.createObjectURL(result.blob);
+          objectUrlRef.current = url;
+          const audio = new Audio(url);
+          audioRef.current = audio;
+          await new Promise<void>((resolve, reject) => {
+            playbackResolveRef.current = resolve;
+            audio.onended = () => resolve();
+            audio.onerror = () => reject(new Error("Audio playback failed. You can read the coach’s reply in chat."));
+            void audio.play().then(() => {
+              if (session !== generationRef.current) return;
+              const playbackStartedAt = performance.now();
+              if (previousEndedAt !== null) speechGapMs += Math.max(0, playbackStartedAt - previousEndedAt);
+              if (index === 0) {
+                const timing: VoiceTurnTiming = {
+                  audioMode,
+                  transcriptionMs: Math.round(transcriptionReadyAt - turnReadyAt),
+                  coachReplyMs: Math.round(coachReadyAt - transcriptionReadyAt),
+                  speechGenerationMs: Math.round(audioReadyAt - coachReadyAt),
+                  playbackStartMs: Math.round(playbackStartedAt - audioReadyAt),
+                  speechGapMs: 0,
+                  totalToVoiceMs: Math.round(playbackStartedAt - turnReadyAt),
+                };
+                if (process.env.NODE_ENV === "development") {
+                  setTimings((previous) => [...previous.slice(-2), timing]);
+                  console.info("[Voice timing]", timing);
+                }
+                setPhase("speaking");
+              }
+            }).catch(reject);
+          });
+          playbackResolveRef.current = null;
+          previousEndedAt = performance.now();
+          URL.revokeObjectURL(url);
+          objectUrlRef.current = null;
+          audioRef.current = null;
         }
-        const audioBlob = await speechResponse.blob();
-        if (session !== generationRef.current) return;
-        const url = URL.createObjectURL(audioBlob);
-        objectUrlRef.current = url;
-        const audio = new Audio(url);
-        audioRef.current = audio;
-        await new Promise<void>((resolve, reject) => {
-          playbackResolveRef.current = resolve;
-          audio.onended = () => resolve();
-          audio.onerror = () => reject(new Error("Audio playback failed. You can read the coach’s reply in chat."));
-          void audio.play().catch(reject);
-        });
-        playbackResolveRef.current = null;
-        if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
-        objectUrlRef.current = null;
-        audioRef.current = null;
+        if (process.env.NODE_ENV === "development" && audioMode === "chunked" && !skipSpeechRef.current) {
+          setTimings((previous) => previous.map((timing, index) => index === previous.length - 1
+            ? { ...timing, speechGapMs: Math.round(speechGapMs) } : timing));
+        }
         requestRef.current = null;
         if (session !== generationRef.current) return;
       }
@@ -221,5 +308,5 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
     }
   }
 
-  return { phase, active: phase !== "idle", analyser, error, noSignal, start, end, finishTurn: () => finishTurnRef.current?.() };
+  return { phase, active: phase !== "idle", analyser, error, noSignal, timings, start, end, stopSpeech, finishTurn: () => finishTurnRef.current?.() };
 }

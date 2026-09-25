@@ -359,8 +359,13 @@ select {
   animation: voice-status-in 180ms ease-out both;
 }
 
+.coach-reply-enter {
+  animation: voice-status-in 160ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .voice-status-enter {
+  .voice-status-enter,
+  .coach-reply-enter {
     animation: none;
   }
 }

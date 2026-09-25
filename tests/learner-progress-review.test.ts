@@ -138,7 +138,7 @@ test("each progress review stays beside the chat turn it reviewed", () => {
 
   assert.match(component, /anchorAfterMessageId: string/);
   assert.match(component, /setProgressReviews\(\(current\) => \[\.\.\.current,/);
-  assert.match(component, /messages\.map\(\(message\) => \(\s*<Fragment key=\{message\.id\}>/);
+  assert.match(component, /messages\.map\(\(message, index\) => \(\s*<Fragment key=\{message\.id\}>/);
   assert.match(component, /review\.anchorAfterMessageId === message\.id/);
   assert.match(component, /id=\{`learner-progress-review-\$\{review\.id\}`\}/);
   assert.match(component, /selectedSystem,\s*progressReviews,\s*learnerTab,\s*workDraft,\s*workQuestion,\s*discussionWorkVersionId,\s*isSampleRun,\s*\}\)/);

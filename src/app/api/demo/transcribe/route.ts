@@ -10,6 +10,12 @@ export const maxDuration = 60;
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const ALLOWED_AUDIO_TYPES = new Set(["audio/webm", "audio/mp4", "audio/mpeg", "audio/wav", "audio/ogg"]);
+const BENCHMARK_MODELS = new Set([
+  "openai/gpt-4o-mini-transcribe",
+  "google/gemini-3.5-transcribe",
+  "spacexai/grok-stt",
+  "fish-audio/transcribe-1",
+]);
 
 export async function POST(request: Request) {
   try {
@@ -17,9 +23,12 @@ export async function POST(request: Request) {
     const audio = form.get("audio");
     const studentSessionId = form.get("studentSessionId");
     const capabilityToken = form.get("capabilityToken");
+    const benchmarkModel = form.get("benchmarkModel");
     if (typeof studentSessionId !== "string" || typeof capabilityToken !== "string" ||
       !(audio instanceof File) || !audio.size || audio.size > MAX_AUDIO_BYTES ||
-      !ALLOWED_AUDIO_TYPES.has(audio.type.split(";")[0])) {
+      !ALLOWED_AUDIO_TYPES.has(audio.type.split(";")[0]) ||
+      (benchmarkModel !== null && (process.env.NODE_ENV !== "development" ||
+        typeof benchmarkModel !== "string" || !BENCHMARK_MODELS.has(benchmarkModel)))) {
       return NextResponse.json({ error: "A valid recording and learner session are required (maximum 10 MB)." }, { status: 400 });
     }
 
@@ -42,8 +51,9 @@ export async function POST(request: Request) {
       windowMs: 10 * 60 * 1000,
     });
     if (!rateLimit.allowed) return rateLimitExceededResponse(rateLimit);
+    const model = typeof benchmarkModel === "string" ? benchmarkModel : "spacexai/grok-stt";
     const result = await transcribe({
-      model: gateway.transcriptionModel("google/gemini-3.5-transcribe"),
+      model: gateway.transcriptionModel(model),
       audio: new Uint8Array(await audio.arrayBuffer()),
       maxRetries: 0,
       abortSignal: AbortSignal.timeout(35_000),

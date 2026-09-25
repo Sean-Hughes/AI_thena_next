@@ -4,8 +4,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefOb
 import ReactMarkdown from "react-markdown";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
 import { useVoiceConversation } from "@/components/chat/voice-conversation";
-import { useRecordedVoiceInput, VoiceWaveform } from "@/components/chat/recorded-voice";
+import { useRecordedVoiceInput } from "@/components/chat/recorded-voice";
 import { RecordedVoiceControls } from "@/components/chat/recorded-voice-controls";
+import { VoiceConversationControls } from "@/components/chat/voice-conversation-controls";
+import { TranscriptionBenchmark } from "@/components/chat/transcription-benchmark";
 import { isSubstantiveResponse } from "@/lib/attempt-tracker";
 import { isHelpRequest } from "@/lib/learner-experience";
 import {
@@ -1963,6 +1965,15 @@ function LearnerView({
   const [editingSystem, setEditingSystem] = useState(false);
   const [assignmentDetailsOpen, setAssignmentDetailsOpen] = useState(false);
   const [voiceDisclosureOpen, setVoiceDisclosureOpen] = useState(false);
+  const [showVoiceTiming, setShowVoiceTiming] = useState(false);
+  const [showFullVoice, setShowFullVoice] = useState(false);
+  useEffect(() => {
+    if (process.env.NODE_ENV === "development") {
+      const params = new URLSearchParams(window.location.search);
+      setShowVoiceTiming(params.has("voiceTiming"));
+      setShowFullVoice(params.has("fullVoice"));
+    }
+  }, []);
   const assignmentToggleRef = useRef<HTMLButtonElement>(null);
   const latestWork = workVersions[0];
   const workHasChanged = latestWork && hasStudentWorkChanged(workDraft, latestWork.content);
@@ -1996,6 +2007,9 @@ function LearnerView({
     isSending &&
     messages[messages.length - 1]?.role === "assistant" &&
     !messages[messages.length - 1]?.content;
+  const waitingForSpokenReply =
+    (voiceConversation.phase === "thinking" || voiceConversation.phase === "preparingAudio") &&
+    messages[messages.length - 1]?.role === "assistant";
 
   useEffect(() => {
     try {
@@ -2040,6 +2054,12 @@ function LearnerView({
       block: "nearest",
     });
   }, [messages, isSending, learnerTab]);
+
+  useEffect(() => {
+    if (learnerTab === "conversation" && voiceConversation.phase === "speaking") {
+      conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [learnerTab, voiceConversation.phase]);
 
   useEffect(() => {
     if (!latestProgressReview || learnerTab !== "conversation") return;
@@ -2224,9 +2244,9 @@ function LearnerView({
               </div>
             </div>
           ) : null}
-          {messages.map((message) => (
+          {messages.map((message, index) => (
             <Fragment key={message.id}>
-              <ConversationMessage message={message} />
+              <ConversationMessage message={message} waiting={index === messages.length - 1 && message.role === "assistant" && (awaitingFirstText || waitingForSpokenReply)} waitingStatusText={waitingForSpokenReply ? voiceConversation.phase === "preparingAudio" ? "Preparing spoken reply…" : "The coach is thinking…" : undefined} animateReply={index === messages.length - 1 && (isSending || voiceConversation.phase === "speaking")} speaking={voiceConversation.phase === "speaking" && index === messages.length - 1 && message.role === "assistant"} onStopSpeech={voiceConversation.stopSpeech} />
               {progressReviews.filter((review) => review.anchorAfterMessageId === message.id).map((review) => (
                 <LearnerProgressReviewCard
                   key={review.id}
@@ -2255,12 +2275,6 @@ function LearnerView({
               </div>
             </div>
           ) : null}
-          {awaitingFirstText ? (
-            <div className="flex items-start gap-6" role="status" aria-label="The AI coach is responding">
-              <CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" decorative />
-              <TypingIndicator withThoughtTrail />
-            </div>
-          ) : null}
           <div ref={conversationEndRef} aria-hidden />
           </div>
         </div>
@@ -2276,28 +2290,9 @@ function LearnerView({
           {error && connectionMode !== "unavailable" ? <p className="mb-3 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">{error}</p> : null}
           {progressReviewError ? <p className="mb-3 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900" role="alert">{progressReviewError}</p> : null}
           {progressReviewNotice ? <p className="mb-3 rounded-xl bg-[#f1f8f7] px-4 py-3 text-xs leading-5 text-[#155f64]" role="status">{progressReviewNotice}</p> : null}
+          {ready && learnerTab === "conversation" ? <TranscriptionBenchmark studentSessionId={studentSessionId} capabilityToken={capabilityToken} /> : null}
           <form onSubmit={(event) => { event.preventDefault(); if (voiceConversation.active) return; setVoiceDisclosureOpen(false); void onSend(input); }} className="rounded-2xl border border-black/12 bg-[#fbfaf7] p-2 transition focus-within:border-[#155f64]/45 focus-within:ring-4 focus-within:ring-[#155f64]/8">
-            {voiceConversation.active ? <div className="px-3 py-2" role="group" aria-label="Voice conversation controls">
-              <div className="flex min-h-9 items-center gap-3" aria-hidden="true">
-                <span className={`h-2.5 w-2.5 flex-none rounded-full ${voiceConversation.phase === "listening" ? "bg-[#d8705a]" : "bg-[#a8b9b5]"}`} aria-hidden="true" />
-                {voiceConversation.phase === "listening" && voiceConversation.analyser ? <VoiceWaveform analyser={voiceConversation.analyser} /> : <span className="h-9 flex-1" />}
-              </div>
-              <p className="mt-2 text-sm leading-6 text-[#526560]" role={voiceConversation.phase === "error" ? "alert" : "status"}>{ {
-                  permission: "Waiting for microphone permission…",
-                  listening: "Listening… Speak, then pause when you’re done.",
-                  transcribing: "Turning your speech into text…",
-                  thinking: "The coach is thinking…",
-                  speaking: "The coach is speaking…",
-                  error: voiceConversation.error,
-                  idle: "",
-                }[voiceConversation.phase] }</p>
-              {voiceConversation.noSignal && voiceConversation.phase === "listening" ? <p className="mt-2 text-xs text-[#955341]" role="alert">No sound detected. Check your microphone or end the conversation and type instead.</p> : null}
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-black/6 pt-3">
-                {voiceConversation.phase === "listening" ? <button type="button" onClick={voiceConversation.finishTurn} className="rounded-full bg-[#155f64] px-4 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Done speaking</button> : null}
-                {voiceConversation.phase === "error" ? <button type="button" onClick={() => void voiceConversation.start()} className="rounded-full bg-[#155f64] px-4 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Try again</button> : null}
-                <button type="button" onClick={voiceConversation.end} className="rounded-full border border-[#d6e5e1] bg-white px-4 py-2 text-xs font-semibold text-[#263d3a] hover:bg-[#edf5f3]">End voice conversation</button>
-              </div>
-            </div> : <>
+            {voiceConversation.phase !== "idle" ? <VoiceConversationControls phase={voiceConversation.phase} analyser={voiceConversation.analyser} noSignal={voiceConversation.noSignal} error={voiceConversation.error} onFinishTurn={voiceConversation.finishTurn} onRetry={() => void voiceConversation.start()} onEnd={voiceConversation.end} /> : <>
             {voice.state === "idle" || input.trim() ? <textarea
               value={input}
               onChange={(event) => { setVoiceDisclosureOpen(false); onInput(event.target.value); }}
@@ -2338,6 +2333,14 @@ function LearnerView({
               </div>
             </div></>}
           </form>
+          {showVoiceTiming ? <section aria-label="Local voice timing" className="mt-3 rounded-xl border border-[#cbdedb] bg-[#f5faf8] p-4 text-xs text-[#263d3a]">
+            <p className="font-semibold">Voice timing · local test</p>
+            <p className="mt-1 text-[#526560]">From when you finish speaking to when playback starts. Times exclude the length of your recording. {showFullVoice ? "Full-reply comparison mode is on." : "Sentence-chunk playback is on; a reply may use two Fish speech requests."}</p>
+            {voiceConversation.timings.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[620px] text-left">
+              <thead><tr className="border-b border-[#d6e5e1] text-[#526560]"><th className="pb-2 pr-2">Turn</th><th className="pb-2 pr-2">Mode</th><th className="pb-2 pr-2">Grok transcript</th><th className="pb-2 pr-2">Coach reply</th><th className="pb-2 pr-2">Fish to first audio</th><th className="pb-2 pr-2">Gap</th><th className="pb-2">Total to voice</th></tr></thead>
+              <tbody>{voiceConversation.timings.map((timing, index) => <tr key={index} className="border-b border-[#e5eeeb] last:border-0"><td className="py-2 pr-2">{index + 1}</td><td className="py-2 pr-2">{timing.audioMode}</td><td className="py-2 pr-2">{(timing.transcriptionMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.coachReplyMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.speechGenerationMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.speechGapMs / 1000).toFixed(2)}s</td><td className="py-2 font-semibold">{(timing.totalToVoiceMs / 1000).toFixed(2)}s</td></tr>)}</tbody>
+            </table></div> : <p className="mt-2 text-[#526560]">Start a voice conversation and complete a spoken turn to see timings here.</p>}
+          </section> : null}
           {latestWork?.reviewedAt ? <button type="button" onClick={() => onLearnerTab("work")} className="mt-3 text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/25 underline-offset-4">Return to work version {latestWork.versionNumber}</button> : null}
           {learnerMessageCount > 0 ? (
             <div className="mt-4">
@@ -2759,14 +2762,23 @@ function CoachAvatar({ className, decorative = false, variant = "dark" }: {
   );
 }
 
-function ConversationMessage({ message }: { message: DemoMessage }) {
+function ConversationMessage({ message, waiting = false, waitingStatusText, animateReply = false, speaking = false, onStopSpeech }: { message: DemoMessage; waiting?: boolean; waitingStatusText?: string; animateReply?: boolean; speaking?: boolean; onStopSpeech?: () => void }) {
   const user = message.role === "user";
-  if (!user && !message.content) return null;
+  if (!user && !message.content && !waiting) return null;
   return (
-    <div className={`flex gap-3 ${user ? "justify-end" : "justify-start"}`}>
+    <div className={`flex gap-3 ${user ? "justify-end" : "justify-start"}`} role={waiting ? "status" : undefined} aria-label={waiting ? "The AI coach is responding" : undefined}>
       {!user ? <CoachAvatar variant="light" className="mt-1 h-11 w-11 flex-none" /> : null}
-      <div className={`max-w-[82%] rounded-2xl px-5 py-4 text-[15px] leading-7 ${user ? "rounded-br-sm bg-[#13677b] text-white shadow-[0_8px_22px_rgba(19,103,123,0.14)]" : "rounded-bl-sm bg-white text-[#343530] shadow-sm ring-1 ring-[#d6e5e7]"}`}>
-        <SkillMarkdown>{message.content}</SkillMarkdown>
+      <div className={`relative max-w-[82%] rounded-2xl px-5 py-4 text-[15px] leading-7 ${waiting ? "flex min-h-[52px] min-w-[96px] items-center" : ""} ${user ? "rounded-br-sm bg-[#13677b] text-white shadow-[0_8px_22px_rgba(19,103,123,0.14)]" : "rounded-bl-sm bg-white text-[#343530] shadow-sm ring-1 ring-[#d6e5e7]"}`}>
+        {waiting ? <>
+          <TypingIndicator embedded statusText={waitingStatusText} />
+          <span aria-hidden="true" className="pointer-events-none absolute -left-3 top-[23px] h-2 w-2 rounded-full border border-[var(--rule)] bg-white" />
+          <span aria-hidden="true" className="pointer-events-none absolute -left-[21px] top-[30px] h-1 w-1 rounded-full border border-[var(--rule)] bg-white" />
+        </> : <div className={animateReply && !user ? "coach-reply-enter" : undefined}><SkillMarkdown>{message.content}</SkillMarkdown></div>}
+        {speaking ? <div className="mt-2 flex justify-end">
+          <button type="button" onClick={onStopSpeech} aria-label="Stop speaking" title="Stop speaking" className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#edf5f3] text-[#155f64] transition hover:bg-[#dceeea] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64]">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+          </button>
+        </div> : null}
       </div>
       {user ? <span className="mt-1 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[#e9e2d5] text-xs font-bold text-[#6d5734]">You</span> : null}
     </div>
