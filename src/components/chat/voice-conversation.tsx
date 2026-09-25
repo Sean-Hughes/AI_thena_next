@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { VoiceWaveform } from "@/components/chat/recorded-voice";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-type Phase = "ready" | "permission" | "listening" | "transcribing" | "thinking" | "speaking" | "error";
+export type VoiceConversationPhase = "idle" | "permission" | "listening" | "transcribing" | "thinking" | "speaking" | "error";
+const SILENCE_AFTER_SPEECH_MS = 3200;
+const MAX_TURN_MS = 60_000;
 
 function speechText(markdown: string) {
   return markdown
@@ -15,17 +16,16 @@ function speechText(markdown: string) {
     .slice(0, 3900);
 }
 
-export function VoiceConversation({ studentSessionId, capabilityToken, onSend, onClose }: {
-  studentSessionId: string;
-  capabilityToken: string;
+export function useVoiceConversation({ studentSessionId, capabilityToken, onSend, enabled }: {
+  studentSessionId: string | null;
+  capabilityToken: string | null;
   onSend: (text: string) => Promise<string | null | undefined>;
-  onClose: () => void;
+  enabled: boolean;
 }) {
-  const [phase, setPhase] = useState<Phase>("ready");
+  const [phase, setPhase] = useState<VoiceConversationPhase>("idle");
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
-  const [heard, setHeard] = useState("");
-  const [reply, setReply] = useState("");
   const [error, setError] = useState("");
+  const [noSignal, setNoSignal] = useState(false);
   const generationRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
@@ -35,11 +35,12 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
   const monitorRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playbackResolveRef = useRef<(() => void) | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const onSendRef = useRef(onSend);
   useEffect(() => { onSendRef.current = onSend; }, [onSend]);
 
-  function cleanup() {
+  const cleanup = useCallback(() => {
     generationRef.current += 1;
     if (monitorRef.current) clearInterval(monitorRef.current);
     monitorRef.current = null;
@@ -48,6 +49,8 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
     if (recorderRef.current?.state !== "inactive") recorderRef.current?.stop();
     recorderRef.current = null;
     finishTurnRef.current = null;
+    playbackResolveRef.current?.();
+    playbackResolveRef.current = null;
     audioRef.current?.pause();
     audioRef.current = null;
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
@@ -57,9 +60,24 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
     if (contextRef.current) void contextRef.current.close();
     contextRef.current = null;
     analyserRef.current = null;
-  }
+  }, []);
 
-  useEffect(() => () => { cleanup(); }, []);
+  const end = useCallback(() => {
+    cleanup();
+    setAnalyser(null);
+    setNoSignal(false);
+    setError("");
+    setPhase("idle");
+  }, [cleanup]);
+
+  useEffect(() => { if (!enabled) end(); }, [enabled, end]);
+  useEffect(() => () => cleanup(), [cleanup]);
+  useEffect(() => {
+    if (phase === "idle") return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") end(); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase, end]);
 
   function captureTurn(session: number): Promise<Blob | null> {
     return new Promise((resolve, reject) => {
@@ -87,6 +105,7 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
       };
       recorder.start(250);
       finishTurnRef.current = () => { started = true; if (recorder.state !== "inactive") recorder.stop(); };
+      setNoSignal(false);
       setPhase("listening");
       monitorRef.current = setInterval(() => {
         if (session !== generationRef.current || recorder.state === "inactive") return;
@@ -95,8 +114,9 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
         for (const sample of samples) { const value = (sample - 128) / 128; sum += value * value; }
         const rms = Math.sqrt(sum / samples.length);
         const now = Date.now();
-        if (rms > 0.025) { started = true; speechAt = now; }
-        if ((started && now - speechAt > 1800 && now - turnStartedAt > 900) || now - turnStartedAt > 45_000) recorder.stop();
+        if (rms > 0.025) { started = true; speechAt = now; setNoSignal(false); }
+        else if (!started && now - turnStartedAt > 5000) setNoSignal(true);
+        if ((started && now - speechAt > SILENCE_AFTER_SPEECH_MS) || now - turnStartedAt > MAX_TURN_MS) recorder.stop();
       }, 70);
     });
   }
@@ -106,27 +126,29 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
       while (session === generationRef.current) {
         const recording = await captureTurn(session);
         if (session !== generationRef.current) return;
-        if (!recording?.size) continue;
+        if (!recording) {
+          if (!streamRef.current || !analyserRef.current) return;
+          continue;
+        }
+        if (!recording.size) continue;
         streamRef.current?.getAudioTracks().forEach((track) => { track.enabled = false; });
         setPhase("transcribing");
         const controller = new AbortController();
         requestRef.current = controller;
         const form = new FormData();
         form.set("audio", recording, recording.type.startsWith("audio/mp4") ? "message.mp4" : "message.webm");
-        form.set("studentSessionId", studentSessionId);
-        form.set("capabilityToken", capabilityToken);
+        form.set("studentSessionId", studentSessionId!);
+        form.set("capabilityToken", capabilityToken!);
         const transcriptResponse = await fetch("/api/demo/transcribe", { method: "POST", body: form, signal: controller.signal });
         const transcriptResult = await transcriptResponse.json();
         if (!transcriptResponse.ok) throw new Error(transcriptResult.error || "Transcription failed.");
         const text = String(transcriptResult.text || "").trim();
         if (session !== generationRef.current) return;
         if (!text) continue;
-        setHeard(text);
         setPhase("thinking");
         const answer = await onSendRef.current(text);
         if (session !== generationRef.current) return;
-        if (!answer) throw new Error("The coach could not reply. End the conversation and try again.");
-        setReply(answer);
+        if (!answer) throw new Error("The coach could not reply. You can try again or type your message.");
         setPhase("speaking");
         const speechResponse = await fetch("/api/demo/speak", {
           method: "POST",
@@ -145,10 +167,12 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
         const audio = new Audio(url);
         audioRef.current = audio;
         await new Promise<void>((resolve, reject) => {
+          playbackResolveRef.current = resolve;
           audio.onended = () => resolve();
-          audio.onerror = () => reject(new Error("Audio playback failed."));
+          audio.onerror = () => reject(new Error("Audio playback failed. You can read the coach’s reply in chat."));
           void audio.play().catch(reject);
         });
+        playbackResolveRef.current = null;
         if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
         audioRef.current = null;
@@ -157,25 +181,28 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
       }
     } catch (reason) {
       if (session !== generationRef.current) return;
+      cleanup();
+      setAnalyser(null);
       setError(reason instanceof Error ? reason.message : "Voice conversation stopped. Please try again.");
       setPhase("error");
-      streamRef.current?.getAudioTracks().forEach((track) => { track.enabled = false; });
     }
   }
 
   async function start() {
+    if (!enabled || !studentSessionId || !capabilityToken || (phase !== "idle" && phase !== "error")) return;
     cleanup();
     const session = generationRef.current;
     setError("");
-    setHeard("");
-    setReply("");
+    setNoSignal(false);
     setPhase("permission");
     try {
+      const context = new AudioContext();
+      contextRef.current = context;
+      await context.resume();
+      if (session !== generationRef.current) return;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
       if (session !== generationRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
       streamRef.current = stream;
-      const context = new AudioContext();
-      contextRef.current = context;
       const source = context.createMediaStreamSource(stream);
       const meter = context.createAnalyser();
       meter.fftSize = 256;
@@ -185,29 +212,14 @@ export function VoiceConversation({ studentSessionId, capabilityToken, onSend, o
       void runConversation(session);
     } catch (reason) {
       if (session !== generationRef.current) return;
-      setError(reason instanceof Error ? reason.message : "Microphone access was not available.");
+      cleanup();
+      setAnalyser(null);
+      setError(reason instanceof DOMException && reason.name === "NotAllowedError"
+        ? "Microphone access was blocked. Allow it in your browser settings, or type your message."
+        : "The microphone could not start. Please try again or type your message.");
       setPhase("error");
     }
   }
 
-  function end() { cleanup(); onClose(); }
-
-  const status = phase === "ready" ? "" : {
-    permission: "Waiting for microphone permission…",
-    listening: "Listening… Speak now, then pause when you’re done.",
-    transcribing: "Turning your speech into text…",
-    thinking: "The coach is thinking…",
-    speaking: "The coach is speaking…",
-    error: error,
-  }[phase];
-
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#173a3a]/40 p-4" role="presentation">
-    <section role="dialog" aria-modal="true" aria-labelledby="voice-conversation-title" className="w-full max-w-xl rounded-3xl border border-[#d6e5e1] bg-[#fbfaf7] p-6 shadow-[0_24px_80px_rgba(19,55,52,0.2)] sm:p-8">
-      <div className="flex items-start justify-between gap-4"><div><h2 id="voice-conversation-title" className="text-xl font-semibold text-[#263d3a]">Talk with the coach</h2>{phase === "ready" ? <p className="mt-2 text-sm leading-6 text-[#526560]">Speak, then pause. The coach will reply aloud and listen again.</p> : null}</div><button type="button" onClick={end} aria-label={phase === "ready" || phase === "error" ? "Close voice conversation" : "End voice conversation"} className="rounded-full px-3 py-1 text-xl text-[#526560] hover:bg-[#edf5f3]">×</button></div>
-      {phase !== "ready" ? <div className="mt-6 flex min-h-28 flex-col justify-center rounded-2xl border border-[#d6e5e1] bg-white px-5 py-4"><div className="flex items-center gap-3"><span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${phase === "listening" ? "bg-[#d8705a]" : "bg-[#a8b9b5]"}`} />{phase === "listening" && analyser ? <VoiceWaveform analyser={analyser} /> : <span aria-hidden="true" className="h-9 flex-1" />}</div><p role="status" className="mt-3 text-sm text-[#526560]">{status}</p></div> : null}
-      {heard ? <p className="mt-5 text-sm leading-6 text-[#343530]"><span className="font-semibold">You:</span> {heard}</p> : null}
-      {reply ? <p className="mt-3 max-h-36 overflow-auto text-sm leading-6 text-[#343530]"><span className="font-semibold">Coach:</span> {reply}</p> : null}
-      <div className="mt-6 flex flex-wrap gap-2">{phase === "ready" || phase === "error" ? <button type="button" onClick={() => void start()} className="rounded-full bg-[#155f64] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#104f53]">{phase === "error" ? "Try again" : "Start talking"}</button> : null}{phase === "listening" ? <button type="button" onClick={() => finishTurnRef.current?.()} className="rounded-full bg-[#155f64] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#104f53]">Done speaking</button> : null}{phase !== "ready" && phase !== "error" ? <button type="button" onClick={end} className="rounded-full border border-[#d6e5e1] bg-white px-5 py-2.5 text-sm font-semibold text-[#263d3a] hover:bg-[#edf5f3]">End conversation</button> : null}</div>
-    </section>
-  </div>;
+  return { phase, active: phase !== "idle", analyser, error, noSignal, start, end, finishTurn: () => finishTurnRef.current?.() };
 }

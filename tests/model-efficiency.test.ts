@@ -98,6 +98,10 @@ test("stable assignment questions receive exact configuration-backed guidance", 
   assert.match(overview?.content ?? "", /build a reasoned analysis/i);
   assert.match(overview?.content ?? "", /#SystemAnalysis/);
   assert.match(overview?.content ?? "", /800-1,000 words/);
+  const spokenOverview = buildAssignmentOrientationResponse("What do I need to do for the assignment?", true);
+  assert.match(spokenOverview?.content ?? "", /reasoned analysis of a complex social system/);
+  assert.doesNotMatch(spokenOverview?.content ?? "", /\*\*|#SystemAnalysis|800-1,000/);
+  assert.ok((spokenOverview?.content.length ?? 0) < (overview?.content.length ?? 0));
 
   assert.equal(
     classifyAssignmentOrientationRequest(

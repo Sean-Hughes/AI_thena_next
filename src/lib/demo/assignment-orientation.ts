@@ -67,10 +67,29 @@ export function classifyAssignmentOrientationRequest(
 }
 
 export function buildAssignmentOrientationResponse(
-  value: string
+  value: string,
+  voice = false
 ): AssignmentOrientationResponse | null {
   const kind = classifyAssignmentOrientationRequest(value);
   if (!kind) return null;
+
+  if (voice) {
+    if (kind === "requirements") return {
+      kind,
+      topicThread: "assignment requirements",
+      content: "The paper is 800 to 1,000 words, uses APA citations and references, includes learning-outcome footnotes and a word count, and uses no quotations. The assignment panel has the full checklist. Which requirement would you like to clarify first?",
+    };
+    if (kind === "skills") return {
+      kind,
+      topicThread: "assignment skills and concepts",
+      content: "You’ll practice analyzing a system, using evidence, explaining what emerges from its interactions, and communicating clearly to a reader who is new to it. We can work through one skill at a time. Which feels least clear right now?",
+    };
+    return {
+      kind,
+      topicThread: "assignment orientation",
+      content: "You’re building a reasoned analysis of a complex social system, not just describing one. You’ll choose a system, examine how its parts interact, and explain a behavior that emerges from those interactions, using evidence. Would you rather begin by choosing a system or clarifying the concepts?",
+    };
+  }
 
   if (kind === "requirements") {
     return {

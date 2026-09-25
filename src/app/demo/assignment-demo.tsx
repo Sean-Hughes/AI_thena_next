@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 import { TypingIndicator } from "@/components/chat/typing-indicator";
-import { VoiceConversation } from "@/components/chat/voice-conversation";
+import { useVoiceConversation } from "@/components/chat/voice-conversation";
 import { useRecordedVoiceInput, VoiceWaveform } from "@/components/chat/recorded-voice";
 import { isSubstantiveResponse } from "@/lib/attempt-tracker";
 import { isHelpRequest } from "@/lib/learner-experience";
@@ -966,6 +966,8 @@ export function AssignmentDemo() {
       controlAction?: "more_support";
       hideUserMessage?: boolean;
       workVersionId?: string;
+      responseMode?: "voice";
+      preserveDraft?: boolean;
     }
   ) {
     const clean = content.trim();
@@ -978,7 +980,7 @@ export function AssignmentDemo() {
           { id: messageId(), role: "user" as const, content: clean },
         ];
     setMessages(nextMessages);
-    setInput("");
+    if (!options?.preserveDraft) setInput("");
     setIsSending(true);
     setProgressReviewNotice(null);
     if (options?.notice) setSupportNotice(options.notice);
@@ -1006,6 +1008,7 @@ export function AssignmentDemo() {
               (supportMode === "independent" ? "less" : undefined),
             controlAction: options?.controlAction,
             workVersionId: options?.workVersionId,
+            responseMode: options?.responseMode,
             messages: nextMessages.map(({ role, content: messageContent }) => ({
               role,
               content: messageContent,
@@ -1510,6 +1513,7 @@ export function AssignmentDemo() {
                 onDismissWorkDiscussion={() => setDiscussionWorkVersionId(null)}
                 onInput={setInput}
                 onSend={(content) => sendMessage(content, discussionWorkVersionId ? { workVersionId: discussionWorkVersionId } : undefined)}
+                onVoiceSend={(content) => sendMessage(content, { responseMode: "voice", preserveDraft: true, workVersionId: discussionWorkVersionId ?? undefined })}
                 onMoreSupport={requestMoreSupport}
                 onReducedSupport={beginReducedSupportCheck}
                 onProgressReview={() => void requestProgressReview()}
@@ -1884,6 +1888,7 @@ function LearnerView({
   onDismissWorkDiscussion,
   onInput,
   onSend,
+  onVoiceSend,
   onMoreSupport,
   onReducedSupport,
   onProgressReview,
@@ -1934,6 +1939,7 @@ function LearnerView({
   onDismissWorkDiscussion: () => void;
   onInput: (value: string) => void;
   onSend: (value: string) => Promise<string | null | undefined>;
+  onVoiceSend: (value: string) => Promise<string | null | undefined>;
   onMoreSupport: () => void;
   onReducedSupport: () => void;
   onProgressReview: () => void;
@@ -1947,7 +1953,8 @@ function LearnerView({
   onReset: () => void;
 }) {
   const ready = connectionMode === "live" && !readOnly;
-  const voice = useRecordedVoiceInput({ draft: input, onDraft: onInput, enabled: ready && !isSending, studentSessionId, capabilityToken });
+  const voiceConversation = useVoiceConversation({ studentSessionId, capabilityToken, onSend: onVoiceSend, enabled: ready && learnerTab === "conversation" });
+  const voice = useRecordedVoiceInput({ draft: input, onDraft: onInput, enabled: ready && !isSending && !voiceConversation.active, studentSessionId, capabilityToken });
   const conversationEndRef = useRef<HTMLDivElement>(null);
   const conversationHasRenderedRef = useRef(false);
   const latestProgressReview = progressReviews.at(-1) ?? null;
@@ -1955,7 +1962,6 @@ function LearnerView({
   const [editingSystem, setEditingSystem] = useState(false);
   const [assignmentDetailsOpen, setAssignmentDetailsOpen] = useState(false);
   const [voiceDisclosureOpen, setVoiceDisclosureOpen] = useState(false);
-  const [voiceConversationOpen, setVoiceConversationOpen] = useState(false);
   const assignmentToggleRef = useRef<HTMLButtonElement>(null);
   const latestWork = workVersions[0];
   const workHasChanged = latestWork && hasStudentWorkChanged(workDraft, latestWork.content);
@@ -2268,7 +2274,28 @@ function LearnerView({
           {error && connectionMode !== "unavailable" ? <p className="mb-3 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">{error}</p> : null}
           {progressReviewError ? <p className="mb-3 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900" role="alert">{progressReviewError}</p> : null}
           {progressReviewNotice ? <p className="mb-3 rounded-xl bg-[#f1f8f7] px-4 py-3 text-xs leading-5 text-[#155f64]" role="status">{progressReviewNotice}</p> : null}
-          <form onSubmit={(event) => { event.preventDefault(); setVoiceDisclosureOpen(false); void onSend(input); }} className="rounded-2xl border border-black/12 bg-[#fbfaf7] p-2 transition focus-within:border-[#155f64]/45 focus-within:ring-4 focus-within:ring-[#155f64]/8">
+          <form onSubmit={(event) => { event.preventDefault(); if (voiceConversation.active) return; setVoiceDisclosureOpen(false); void onSend(input); }} className="rounded-2xl border border-black/12 bg-[#fbfaf7] p-2 transition focus-within:border-[#155f64]/45 focus-within:ring-4 focus-within:ring-[#155f64]/8">
+            {voiceConversation.active ? <div className="px-3 py-2" role="group" aria-label="Voice conversation controls">
+              <div className="flex min-h-9 items-center gap-3" aria-hidden="true">
+                <span className={`h-2.5 w-2.5 flex-none rounded-full ${voiceConversation.phase === "listening" ? "bg-[#d8705a]" : "bg-[#a8b9b5]"}`} aria-hidden="true" />
+                {voiceConversation.phase === "listening" && voiceConversation.analyser ? <VoiceWaveform analyser={voiceConversation.analyser} /> : <span className="h-9 flex-1" />}
+              </div>
+              <p className="mt-2 text-sm leading-6 text-[#526560]" role={voiceConversation.phase === "error" ? "alert" : "status"}>{ {
+                  permission: "Waiting for microphone permission…",
+                  listening: "Listening… Speak, then pause when you’re done.",
+                  transcribing: "Turning your speech into text…",
+                  thinking: "The coach is thinking…",
+                  speaking: "The coach is speaking…",
+                  error: voiceConversation.error,
+                  idle: "",
+                }[voiceConversation.phase] }</p>
+              {voiceConversation.noSignal && voiceConversation.phase === "listening" ? <p className="mt-2 text-xs text-[#955341]" role="alert">No sound detected. Check your microphone or end the conversation and type instead.</p> : null}
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-black/6 pt-3">
+                {voiceConversation.phase === "listening" ? <button type="button" onClick={voiceConversation.finishTurn} className="rounded-full bg-[#155f64] px-4 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Done speaking</button> : null}
+                {voiceConversation.phase === "error" ? <button type="button" onClick={() => void voiceConversation.start()} className="rounded-full bg-[#155f64] px-4 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Try again</button> : null}
+                <button type="button" onClick={voiceConversation.end} className="rounded-full border border-[#d6e5e1] bg-white px-4 py-2 text-xs font-semibold text-[#263d3a] hover:bg-[#edf5f3]">End voice conversation</button>
+              </div>
+            </div> : <>
             <textarea
               value={input}
               onChange={(event) => { setVoiceDisclosureOpen(false); onInput(event.target.value); }}
@@ -2290,20 +2317,19 @@ function LearnerView({
               <p role={voice.notice && ready ? "status" : undefined} className="text-[11px] leading-5 text-[#85857e]">{voice.notice && ready ? voice.notice : "Enter to send · Shift + Enter for a new line"}</p>
               <div className="relative flex items-center gap-1.5">
                 {voice.supported && ready ? <>
-                  <button type="button" onClick={() => setVoiceDisclosureOpen((open) => !open)} disabled={isSending} aria-label="About voice input" aria-expanded={voiceDisclosureOpen} aria-controls="voice-input-information" title="About voice input" className="flex h-9 w-9 items-center justify-center rounded-full text-[#667b78] transition hover:bg-[#edf5f3] hover:text-[#155f64] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4"><circle cx="12" cy="12" r="9" /><path strokeLinecap="round" d="M12 11v5m0-8h.01" /></svg></button>
+                  <button type="button" onClick={() => setVoiceDisclosureOpen((open) => !open)} disabled={isSending} aria-label="About voice features" aria-expanded={voiceDisclosureOpen} aria-controls="voice-input-information" title="About voice features" className="flex h-9 w-9 items-center justify-center rounded-full text-[#667b78] transition hover:bg-[#edf5f3] hover:text-[#155f64] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4"><circle cx="12" cy="12" r="9" /><path strokeLinecap="round" d="M12 11v5m0-8h.01" /></svg></button>
                   <button type="button" onClick={() => { setVoiceDisclosureOpen(false); void voice.start(); }} disabled={isSending} aria-label="Record a voice message" title="Record a voice message" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#155f64] transition hover:bg-[#edf5f3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8" /></svg></button>
-                  {studentSessionId && capabilityToken ? <button type="button" onClick={() => { setVoiceDisclosureOpen(false); setVoiceConversationOpen(true); }} disabled={isSending} aria-label="Start a voice conversation" title="Start a voice conversation" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#155f64] transition hover:bg-[#edf5f3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M3 10v4m3-7v10m3-13v16m3-11v6m3-9v12m3-14v20m3-11v2" /></svg></button> : null}
-                  {voiceDisclosureOpen ? <div id="voice-input-information" role="group" aria-label="About voice input" className="absolute bottom-full right-0 z-20 mb-3 w-[min(22rem,calc(100vw-3rem))] rounded-2xl border border-[#d6e5e1] bg-white p-4 text-left shadow-[0_12px_34px_rgba(19,55,52,0.14)]">
-                    <p className="text-sm font-semibold text-[#263d3a]">Speak your message</p>
-                    <p className="mt-1 text-xs leading-5 text-[#526560]">Record a short message. Choose ✓ to send the audio through Vercel AI Gateway to Google for transcription, or × to discard it. AI_thena does not save the recording. Review or edit the text before you choose Send.</p>
+                  {studentSessionId && capabilityToken ? <button type="button" onClick={() => { setVoiceDisclosureOpen(false); void voiceConversation.start(); }} disabled={isSending} aria-label="Start a voice conversation" title="Start a voice conversation" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#155f64] transition hover:bg-[#edf5f3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M3 10v4m3-7v10m3-13v16m3-11v6m3-9v12m3-14v20m3-11v2" /></svg></button> : null}
+                  {voiceDisclosureOpen ? <div id="voice-input-information" role="group" aria-label="About voice features" className="absolute bottom-full right-0 z-20 mb-3 w-[min(22rem,calc(100vw-3rem))] rounded-2xl border border-[#d6e5e1] bg-white p-4 text-left shadow-[0_12px_34px_rgba(19,55,52,0.14)]">
+                    <p className="text-sm font-semibold text-[#263d3a]">Using voice</p>
+                    <p className="mt-1 text-xs leading-5 text-[#526560]">The microphone records one message for you to review before sending. The speech-wave button starts a conversation and plays the coach’s replies aloud. Audio is processed to turn speech into text or play a reply; AI_thena does not save recordings.</p>
                     <div className="mt-3 flex justify-end"><button type="button" onClick={() => setVoiceDisclosureOpen(false)} className="rounded-full bg-[#155f64] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Got it</button></div>
                   </div> : null}
                 </> : null}
                 <button type="submit" disabled={!input.trim() || !ready || isSending || voice.state !== "idle"} className="rounded-full bg-[#155f64] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#104f53] disabled:cursor-not-allowed disabled:opacity-35">Send</button>
               </div>
-            </div>}
+            </div>}</>}
           </form>
-          {voiceConversationOpen && studentSessionId && capabilityToken ? <VoiceConversation studentSessionId={studentSessionId} capabilityToken={capabilityToken} onSend={onSend} onClose={() => setVoiceConversationOpen(false)} /> : null}
           {latestWork?.reviewedAt ? <button type="button" onClick={() => onLearnerTab("work")} className="mt-3 text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/25 underline-offset-4">Return to work version {latestWork.versionNumber}</button> : null}
           {learnerMessageCount > 0 ? (
             <div className="mt-4">

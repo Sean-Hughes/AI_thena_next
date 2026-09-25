@@ -97,6 +97,7 @@ export async function POST(req: Request) {
       supportPreference?: "more" | "less";
       controlAction?: "more_support";
       workVersionId?: string;
+      responseMode?: "voice";
       messages?: Array<{ role: "user" | "assistant"; content: string }>;
     };
 
@@ -465,7 +466,7 @@ export async function POST(req: Request) {
     }
 
     const assignmentOrientation = isColleagueDemo && !isControlTurn && !discussionVersion
-      ? buildAssignmentOrientationResponse(lastUserMessage.content)
+      ? buildAssignmentOrientationResponse(lastUserMessage.content, payload.responseMode === "voice")
       : null;
 
     if (assignmentOrientation) {
@@ -537,11 +538,14 @@ export async function POST(req: Request) {
     const workDiscussionInstruction = discussionVersion
       ? buildWorkDiscussionContext(discussionVersion)
       : "";
+    const voiceInstruction = payload.responseMode === "voice"
+      ? "[TUTOR_CONTEXT: This is a spoken conversation. Reply in natural, concise speech, usually two to four short sentences and one useful question. Avoid lists, headings, and markdown. Preserve the assignment boundary, source-grounding requirements, essential caveats, and the learner's ownership of the work. Give one next step rather than reading the whole assignment aloud.]"
+      : "";
     const anthropicMessages = incomingMessages.map((message, index) => {
       if (index === incomingMessages.length - 1 && message.role === "user") {
         return {
           role: message.role,
-          content: `${instruction}${learnerSupportInstruction ? `\n${learnerSupportInstruction}` : ""}${explicitSupportInstruction ? `\n${explicitSupportInstruction}` : ""}${workDiscussionInstruction ? `\n${workDiscussionInstruction}` : ""}\n\nUser Message: ${message.content}`,
+          content: `${instruction}${learnerSupportInstruction ? `\n${learnerSupportInstruction}` : ""}${explicitSupportInstruction ? `\n${explicitSupportInstruction}` : ""}${workDiscussionInstruction ? `\n${workDiscussionInstruction}` : ""}${voiceInstruction ? `\n${voiceInstruction}` : ""}\n\nUser Message: ${message.content}`,
         };
       }
 
