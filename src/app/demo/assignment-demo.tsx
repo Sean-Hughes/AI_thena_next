@@ -1017,7 +1017,8 @@ export function AssignmentDemo() {
           throw new DemoChatRequestError(
             failure.error?.replace(/AI_thena(?:’s)?/g, "The AI coach") ||
               "The AI coach could not respond. Please try again.",
-            failure.code === "MODEL_CREDITS" ||
+            failure.code === "MODEL_ACCESS" ||
+              failure.code === "MODEL_CREDITS" ||
               failure.code === "MODEL_NOT_CONFIGURED"
           );
         }

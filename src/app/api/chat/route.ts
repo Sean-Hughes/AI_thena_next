@@ -1123,17 +1123,28 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     console.error("Chat API Error:", error);
+    const modelAuthenticationFailed =
+      error !== null &&
+      typeof error === "object" &&
+      "status" in error &&
+      (error.status === 401 || error.status === 403);
     const creditsUnavailable =
       error instanceof Error &&
       /credit balance is too low|plans\s*&\s*billing/i.test(error.message);
     return NextResponse.json(
       {
-        error: creditsUnavailable
-          ? "AI_thena’s model connection is temporarily unavailable. The demo owner needs to restore its Anthropic API access before live replies can continue."
-          : "AI_thena could not process that message. Please try again.",
-        code: creditsUnavailable ? "MODEL_CREDITS" : "CHAT_FAILED",
+        error: modelAuthenticationFailed
+          ? "The AI coach is temporarily unavailable. Please try again later."
+          : creditsUnavailable
+            ? "AI_thena’s model connection is temporarily unavailable. The demo owner needs to restore its Anthropic API access before live replies can continue."
+            : "AI_thena could not process that message. Please try again.",
+        code: modelAuthenticationFailed
+          ? "MODEL_ACCESS"
+          : creditsUnavailable
+            ? "MODEL_CREDITS"
+            : "CHAT_FAILED",
       },
-      { status: creditsUnavailable ? 503 : 500 }
+      { status: modelAuthenticationFailed || creditsUnavailable ? 503 : 500 }
     );
   }
 }

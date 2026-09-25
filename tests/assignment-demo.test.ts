@@ -479,6 +479,9 @@ test("the demo opens without a model call and reports unavailable model credits 
   );
 
   assert.match(component, /failure\.error/);
+  assert.match(component, /MODEL_ACCESS/);
+  assert.match(chatRoute, /MODEL_ACCESS/);
+  assert.match(chatRoute, /The AI coach is temporarily unavailable/);
   assert.match(chatRoute, /MODEL_CREDITS/);
   assert.match(chatRoute, /credit balance is too low/);
   assert.match(chatRoute, /restore its Anthropic API access/);
