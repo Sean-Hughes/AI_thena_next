@@ -971,6 +971,7 @@ export function AssignmentDemo() {
       workVersionId?: string;
       responseMode?: "voice";
       preserveDraft?: boolean;
+      onPartialReply?: (partial: string) => void;
     }
   ) {
     const clean = content.trim();
@@ -1045,6 +1046,7 @@ export function AssignmentDemo() {
             const chunk = decoder.decode(result.value, { stream: !done });
             assistantText += chunk;
             if (chunk) receivedText = true;
+            if (chunk && options?.responseMode === "voice") options.onPartialReply?.(assistantText);
             setMessages((current) =>
               current.map((message) =>
                 message.id === assistantId
@@ -1516,7 +1518,7 @@ export function AssignmentDemo() {
                 onDismissWorkDiscussion={() => setDiscussionWorkVersionId(null)}
                 onInput={setInput}
                 onSend={(content) => sendMessage(content, discussionWorkVersionId ? { workVersionId: discussionWorkVersionId } : undefined)}
-                onVoiceSend={(content) => sendMessage(content, { responseMode: "voice", preserveDraft: true, workVersionId: discussionWorkVersionId ?? undefined })}
+                onVoiceSend={(content, onPartialReply) => sendMessage(content, { responseMode: "voice", preserveDraft: true, workVersionId: discussionWorkVersionId ?? undefined, onPartialReply })}
                 onMoreSupport={requestMoreSupport}
                 onReducedSupport={beginReducedSupportCheck}
                 onProgressReview={() => void requestProgressReview()}
@@ -1942,7 +1944,7 @@ function LearnerView({
   onDismissWorkDiscussion: () => void;
   onInput: (value: string) => void;
   onSend: (value: string) => Promise<string | null | undefined>;
-  onVoiceSend: (value: string) => Promise<string | null | undefined>;
+  onVoiceSend: (value: string, onPartialReply: (partial: string) => void) => Promise<string | null | undefined>;
   onMoreSupport: () => void;
   onReducedSupport: () => void;
   onProgressReview: () => void;
@@ -2335,10 +2337,10 @@ function LearnerView({
           </form>
           {showVoiceTiming ? <section aria-label="Local voice timing" className="mt-3 rounded-xl border border-[#cbdedb] bg-[#f5faf8] p-4 text-xs text-[#263d3a]">
             <p className="font-semibold">Voice timing · local test</p>
-            <p className="mt-1 text-[#526560]">From when you finish speaking to when playback starts. Times exclude the length of your recording. {showFullVoice ? "Full-reply comparison mode is on." : "Sentence-chunk playback is on; a reply may use two Fish speech requests."}</p>
-            {voiceConversation.timings.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[620px] text-left">
-              <thead><tr className="border-b border-[#d6e5e1] text-[#526560]"><th className="pb-2 pr-2">Turn</th><th className="pb-2 pr-2">Mode</th><th className="pb-2 pr-2">Grok transcript</th><th className="pb-2 pr-2">Coach reply</th><th className="pb-2 pr-2">Fish to first audio</th><th className="pb-2 pr-2">Gap</th><th className="pb-2">Total to voice</th></tr></thead>
-              <tbody>{voiceConversation.timings.map((timing, index) => <tr key={index} className="border-b border-[#e5eeeb] last:border-0"><td className="py-2 pr-2">{index + 1}</td><td className="py-2 pr-2">{timing.audioMode}</td><td className="py-2 pr-2">{(timing.transcriptionMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.coachReplyMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.speechGenerationMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.speechGapMs / 1000).toFixed(2)}s</td><td className="py-2 font-semibold">{(timing.totalToVoiceMs / 1000).toFixed(2)}s</td></tr>)}</tbody>
+            <p className="mt-1 text-[#526560]">From when you finish speaking to when playback starts. Times exclude recording length. Gemini 3.8 Flash TTS · Erinome. {showFullVoice ? "Full-reply comparison mode is on." : "The first sentence may be prepared while the coach finishes its reply; playback waits for the full reply. Coach and Gemini times can overlap, so the columns may not add up."}</p>
+            {voiceConversation.timings.length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[780px] text-left">
+              <thead><tr className="border-b border-[#d6e5e1] text-[#526560]"><th className="pb-2 pr-2">Turn</th><th className="pb-2 pr-2">Mode</th><th className="pb-2 pr-2">Grok transcript</th><th className="pb-2 pr-2">Coach reply</th><th className="pb-2 pr-2">Gemini generation</th><th className="pb-2 pr-2">Wait after coach</th><th className="pb-2 pr-2">Gap</th><th className="pb-2">Total to voice</th></tr></thead>
+              <tbody>{voiceConversation.timings.map((timing, index) => <tr key={index} className="border-b border-[#e5eeeb] last:border-0"><td className="py-2 pr-2">{index + 1}</td><td className="py-2 pr-2">{timing.audioMode}</td><td className="py-2 pr-2">{(timing.transcriptionMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.coachReplyMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.speechGenerationMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.speechWaitAfterCoachMs / 1000).toFixed(2)}s</td><td className="py-2 pr-2">{(timing.speechGapMs / 1000).toFixed(2)}s</td><td className="py-2 font-semibold">{(timing.totalToVoiceMs / 1000).toFixed(2)}s</td></tr>)}</tbody>
             </table></div> : <p className="mt-2 text-[#526560]">Start a voice conversation and complete a spoken turn to see timings here.</p>}
           </section> : null}
           {latestWork?.reviewedAt ? <button type="button" onClick={() => onLearnerTab("work")} className="mt-3 text-xs font-semibold text-[#155f64] underline decoration-[#155f64]/25 underline-offset-4">Return to work version {latestWork.versionNumber}</button> : null}

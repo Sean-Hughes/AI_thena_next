@@ -8,7 +8,7 @@ import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate-limit";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const COACH_VOICE = "e3cd384158934cc9a01029cd7d278634";
+const COACH_VOICE = "Erinome";
 
 export async function POST(request: Request) {
   try {
@@ -41,21 +41,22 @@ export async function POST(request: Request) {
     if (!rateLimit.allowed) return rateLimitExceededResponse(rateLimit);
 
     const result = await generateSpeech({
-      model: gateway.speechModel("fish-audio/s2.1-pro"),
+      model: gateway.speechModel("google/gemini-3.8-flash-tts"),
       text: text.trim(),
       voice: COACH_VOICE,
+      outputFormat: "wav",
       maxRetries: 0,
       abortSignal: AbortSignal.timeout(45_000),
     });
     return new Response(new Uint8Array(result.audio.uint8Array), {
       headers: {
         ...rateLimit.headers,
-        "Content-Type": "audio/mpeg",
+        "Content-Type": result.audio.mediaType,
         "Cache-Control": "no-store",
       },
     });
   } catch (error) {
-    console.error("Fish speech generation failed", error);
+    console.error("Coach speech generation failed", error);
     if (error && typeof error === "object" && "statusCode" in error && error.statusCode === 403) {
       return NextResponse.json({ error: "Voice replies are temporarily unavailable. You can continue by typing." }, { status: 503 });
     }

@@ -106,7 +106,7 @@ test("local transcription benchmark uses one recording without coach or speech g
   assert.doesNotMatch(component, /\/api\/demo\/speak|onSend\(/);
 });
 
-test("voice conversation uses Fish speech without an in-app voice picker", () => {
+test("voice conversation uses Gemini speech with Erinome without an in-app voice picker", () => {
   const conversation = readFileSync(new URL("../src/components/chat/voice-conversation.tsx", import.meta.url), "utf8");
   const controls = readFileSync(new URL("../src/components/chat/voice-conversation-controls.tsx", import.meta.url), "utf8");
   const route = readFileSync(new URL("../src/app/api/demo/speak/route.ts", import.meta.url), "utf8");
@@ -115,7 +115,7 @@ test("voice conversation uses Fish speech without an in-app voice picker", () =>
   assert.match(conversation, /fetch\("\/api\/demo\/transcribe"/);
   assert.match(conversation, /fetch\("\/api\/demo\/speak"/);
   assert.match(route, /limit: 40/);
-  assert.match(conversation, /onSendRef\.current\(text\)/);
+  assert.match(conversation, /onSendRef\.current\(text, onPartialReply\)/);
   assert.doesNotMatch(conversation, /SILENCE_AFTER_SPEECH_MS/);
   assert.match(conversation, /if \(now - turnStartedAt > MAX_TURN_MS\)/);
   assert.match(conversation, /const MAX_TURN_MS = 30_000;/);
@@ -129,6 +129,11 @@ test("voice conversation uses Fish speech without an in-app voice picker", () =>
   assert.match(conversation, /transcriptionMs: Math\.round/);
   assert.match(conversation, /coachReplyMs: Math\.round/);
   assert.match(conversation, /speechGenerationMs: Math\.round/);
+  assert.match(conversation, /speechWaitAfterCoachMs: Math\.round/);
+  assert.match(conversation, /prefetch\.current\?\.text === chunk/);
+  assert.match(conversation, /if \(prefetch\.current && prefetch\.current\.text !== chunks\[0\]\) prefetchController\.abort\(\)/);
+  assert.match(conversation, /const answer = await onSendRef\.current\(text, onPartialReply\);[\s\S]*const speechRequests = chunks\.map/);
+  assert.match(conversation, /session !== generationRef\.current/);
   assert.match(conversation, /totalToVoiceMs: Math\.round/);
   assert.match(conversation, /const text = await requestTranscription\(form, controller\.signal\)/);
   assert.doesNotMatch(conversation, /compareTranscription|\[Transcription comparison\]/);
@@ -158,11 +163,16 @@ test("voice conversation uses Fish speech without an in-app voice picker", () =>
   assert.match(workspace, /has\("fullVoice"\)/);
   assert.match(workspace, /Voice timing · local test/);
   assert.match(workspace, /voiceConversation\.timings\.map/);
-  assert.match(workspace, /onVoiceSend=\{\(content\) => sendMessage\(content, \{ responseMode: "voice", preserveDraft: true/);
+  assert.match(workspace, /onVoiceSend=\{\(content, onPartialReply\) => sendMessage\(content, \{ responseMode: "voice", preserveDraft: true/);
+  assert.match(workspace, /if \(chunk && options\?\.responseMode === "voice"\) options\.onPartialReply\?\.\(assistantText\)/);
   assert.match(workspace, /if \(!options\?\.preserveDraft\) setInput\(""\)/);
   assert.match(chatRoute, /payload\.responseMode === "voice"/);
-  assert.match(route, /gateway\.speechModel\("fish-audio\/s2\.1-pro"\)/);
-  assert.match(route, /e3cd384158934cc9a01029cd7d278634/);
+  assert.match(route, /gateway\.speechModel\("google\/gemini-3\.8-flash-tts"\)/);
+  assert.match(route, /const COACH_VOICE = "Erinome"/);
+  assert.match(route, /outputFormat: "wav"/);
+  assert.match(route, /"Content-Type": result\.audio\.mediaType/);
+  assert.match(workspace, /Gemini generation/);
+  assert.match(workspace, /Wait after coach/);
   assert.match(route, /matchesLearnerCapability/);
   assert.match(route, /checkRateLimit/);
   assert.doesNotMatch(route, /error: "[^"]*Fish/);

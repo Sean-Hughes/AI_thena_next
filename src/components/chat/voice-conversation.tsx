@@ -8,6 +8,7 @@ export type VoiceTurnTiming = {
   transcriptionMs: number;
   coachReplyMs: number;
   speechGenerationMs: number;
+  speechWaitAfterCoachMs: number;
   playbackStartMs: number;
   speechGapMs: number;
   totalToVoiceMs: number;
@@ -49,6 +50,14 @@ async function requestSpeech(text: string, studentSessionId: string, capabilityT
   return response.blob();
 }
 
+function startSpeechRequest(text: string, studentSessionId: string, capabilityToken: string, signal: AbortSignal) {
+  const startedAt = performance.now();
+  return requestSpeech(text, studentSessionId, capabilityToken, signal).then(
+    (blob) => ({ ok: true as const, blob, startedAt, readyAt: performance.now() }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+}
+
 async function requestTranscription(form: FormData, signal: AbortSignal): Promise<string> {
   const response = await fetch("/api/demo/transcribe", { method: "POST", body: form, signal });
   const result = await response.json();
@@ -59,7 +68,7 @@ async function requestTranscription(form: FormData, signal: AbortSignal): Promis
 export function useVoiceConversation({ studentSessionId, capabilityToken, onSend, enabled }: {
   studentSessionId: string | null;
   capabilityToken: string | null;
-  onSend: (text: string) => Promise<string | null | undefined>;
+  onSend: (text: string, onPartialReply: (partial: string) => void) => Promise<string | null | undefined>;
   enabled: boolean;
 }) {
   const [phase, setPhase] = useState<VoiceConversationPhase>("idle");
@@ -202,19 +211,34 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
         if (!text) continue;
         const transcriptionReadyAt = performance.now();
         setPhase("thinking");
-        const answer = await onSendRef.current(text);
+        const fullVoice = process.env.NODE_ENV === "development" && new URLSearchParams(window.location.search).has("fullVoice");
+        const prefetchController = new AbortController();
+        controller.signal.addEventListener("abort", () => prefetchController.abort(), { once: true });
+        const prefetch: { current: { text: string; request: ReturnType<typeof startSpeechRequest> } | null } = { current: null };
+        const onPartialReply = (partial: string) => {
+          if (fullVoice || prefetch.current || controller.signal.aborted || session !== generationRef.current) return;
+          const partialChunks = speechChunks(speechText(partial));
+          if (partialChunks.length < 2) return;
+          prefetch.current = {
+            text: partialChunks[0],
+            request: startSpeechRequest(partialChunks[0], studentSessionId!, capabilityToken!, prefetchController.signal),
+          };
+        };
+        const answer = await onSendRef.current(text, onPartialReply);
         if (session !== generationRef.current) return;
         if (!answer) throw new Error("The coach could not reply. You can try again or type your message.");
         const coachReadyAt = performance.now();
         setPhase("preparingAudio");
         skipSpeechRef.current = false;
-        const fullVoice = process.env.NODE_ENV === "development" && new URLSearchParams(window.location.search).has("fullVoice");
         const spokenText = speechText(answer);
         const chunks = fullVoice ? [spokenText] : speechChunks(spokenText);
         const audioMode = chunks.length > 1 ? "chunked" : "full";
-        // Settle every request immediately, including the second request while the first plays.
-        const speechRequests = chunks.map((chunk) => requestSpeech(chunk, studentSessionId!, capabilityToken!, controller.signal)
-          .then((blob) => ({ ok: true as const, blob }), (error: unknown) => ({ ok: false as const, error })));
+        if (prefetch.current && prefetch.current.text !== chunks[0]) prefetchController.abort();
+        // Reuse only an exact match; never speak a partial sentence that changed later in the stream.
+        const speechRequests = chunks.map((chunk, index) =>
+          index === 0 && prefetch.current?.text === chunk
+            ? prefetch.current.request
+            : startSpeechRequest(chunk, studentSessionId!, capabilityToken!, controller.signal));
         let previousEndedAt: number | null = null;
         let speechGapMs = 0;
         for (const [index, pending] of speechRequests.entries()) {
@@ -222,7 +246,7 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
           if (session !== generationRef.current) return;
           if (skipSpeechRef.current) break;
           if (!result.ok) throw result.error;
-          const audioReadyAt = performance.now();
+          const audioReadyAt = result.readyAt;
           const url = URL.createObjectURL(result.blob);
           objectUrlRef.current = url;
           const audio = new Audio(url);
@@ -240,8 +264,9 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
                   audioMode,
                   transcriptionMs: Math.round(transcriptionReadyAt - turnReadyAt),
                   coachReplyMs: Math.round(coachReadyAt - transcriptionReadyAt),
-                  speechGenerationMs: Math.round(audioReadyAt - coachReadyAt),
-                  playbackStartMs: Math.round(playbackStartedAt - audioReadyAt),
+                  speechGenerationMs: Math.round(audioReadyAt - result.startedAt),
+                  speechWaitAfterCoachMs: Math.round(Math.max(0, audioReadyAt - coachReadyAt)),
+                  playbackStartMs: Math.round(playbackStartedAt - Math.max(audioReadyAt, coachReadyAt)),
                   speechGapMs: 0,
                   totalToVoiceMs: Math.round(playbackStartedAt - turnReadyAt),
                 };
