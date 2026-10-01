@@ -131,6 +131,7 @@ export function stripInternalTags(rawText: string): string {
     .replace(/\[COGNITIVE_CONFLICT:\s*[\s\S]*?\]/gi, "")
     .replace(/\[(SOFT_REVISIT|IS_REVISIT_PROBE):\s*[\s\S]*?\]/gi, "")
     .replace(/\[NOTE:\s*[\s\S]*?\]/gi, "")
+    .replace(/\[(SOURCE_IDS|KNOWLEDGE_SCOPE):\s*[\s\S]*?\]/gi, "")
     .replace(/\[[A-Z][A-Z_]*:\s*[\s\S]*?\]/g, "");
 }
 

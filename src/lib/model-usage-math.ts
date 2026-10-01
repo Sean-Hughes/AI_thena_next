@@ -1,4 +1,4 @@
-export const MODEL_USAGE_PRICING_VERSION = "anthropic-2026-09-16";
+export const MODEL_USAGE_PRICING_VERSION = "anthropic-openai-2026-10-01";
 
 export type TokenUsage = {
   inputTokens?: number;
@@ -24,6 +24,17 @@ export function estimateAnthropicCostUsd(model: string, usage: TokenUsage) {
       (usage.cacheCreationInputTokens ?? 0) * price.cacheWrite +
       (usage.cacheReadInputTokens ?? 0) * price.cacheRead +
       (usage.outputTokens ?? 0) * price.output) /
+    1_000_000
+  );
+}
+
+/** Standard, short-context GPT-6 Luna rates for demo tutoring. */
+export function estimateOpenAiLunaCostUsd(usage: TokenUsage) {
+  return (
+    ((usage.inputTokens ?? 0) * 0.1 +
+      (usage.cacheCreationInputTokens ?? 0) * 0.125 +
+      (usage.cacheReadInputTokens ?? 0) * 0.01 +
+      (usage.outputTokens ?? 0) * 0.5) /
     1_000_000
   );
 }

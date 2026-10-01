@@ -46,6 +46,8 @@ test("the student workspace presents two clearly described ways to use the same 
   assert.match(component, /onClick=\{\(\) => onLearnerTab\("work"\)\}/);
   assert.match(component, /aria-current=\{learnerTab === "conversation"/);
   assert.match(component, /aria-current=\{learnerTab === "work"/);
+  assert.match(component, /data-active-mode=\{learnerTab\}/);
+  assert.match(component, /learner-mode-indicator" aria-hidden="true"/);
   assert.match(component, /Share final version/);
   assert.match(component, /Share updated version/);
   assert.match(component, /Your instructor can now see this version and your reflection/);
@@ -53,7 +55,20 @@ test("the student workspace presents two clearly described ways to use the same 
   assert.match(component, /latest\.content/);
 });
 
-test("voice is optional and keeps the learner's editable draft and explicit send step", () => {
+test("optional learner motion respects reduced-motion preferences", () => {
+  const component = readFileSync(new URL("../src/app/demo/assignment-demo.tsx", import.meta.url), "utf8");
+  const styles = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
+  assert.match(component, /progress-review-reveal/);
+  assert.match(component, /setNewlyCreatedReviewId\(reviewId\)/);
+  assert.match(component, /reveal=\{review\.id === newlyCreatedReviewId\}/);
+  assert.match(component, /setNewlyCreatedReviewId\(null\);\s*\}, \[learnerTab\]\)/);
+  assert.match(styles, /\.learner-mode-indicator[\s\S]*transition: transform 200ms ease-out/);
+  assert.match(styles, /\.progress-review-reveal[\s\S]*animation: progress-review-reveal 220ms ease-out/);
+  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.progress-review-reveal[\s\S]*animation: none/);
+  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.learner-mode-indicator[\s\S]*transition: none/);
+});
+
+test("voice offers an Enter-to-send shortcut while the checkmark keeps transcript review", () => {
   const component = readFileSync(new URL("../src/app/demo/assignment-demo.tsx", import.meta.url), "utf8");
   const voice = readFileSync(new URL("../src/components/chat/recorded-voice.tsx", import.meta.url), "utf8");
   const controls = readFileSync(new URL("../src/components/chat/recorded-voice-controls.tsx", import.meta.url), "utf8");
@@ -71,16 +86,19 @@ test("voice is optional and keeps the learner's editable draft and explicit send
   assert.match(component, /grid-rows-\[0fr\] opacity-0/);
   assert.match(component, /inert=\{voice\.state === "idle"\}/);
   assert.match(controls, /aria-label="Discard recording"/);
-  assert.match(controls, /aria-label="Finish recording and transcribe"/);
+  assert.match(controls, /aria-label="Finish recording and review transcript"/);
+  assert.match(controls, /Recording · Enter to send/);
   assert.match(controls, /<VoiceWaveform analyser=\{analyser\} \/>/);
   assert.match(controls, /scale-y-\[0\.18\] opacity-45/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
   assert.match(voice, /navigator\.mediaDevices\.getUserMedia\(\{ audio: true \}\)/);
   assert.match(voice, /new MediaRecorder\(stream/);
   assert.match(voice, /fetch\("\/api\/demo\/transcribe"/);
-  assert.match(voice, /onDraftRef\.current\(appendTranscript\(draftRef\.current, payload\.text\)\)/);
+  assert.match(voice, /const nextDraft = appendTranscript\(draftRef\.current, payload\.text\)/);
+  assert.match(voice, /event\.key !== "Enter"/);
+  assert.match(voice, /sendAfterTranscriptionRef\.current = true/);
+  assert.match(voice, /void onSendRef\.current\(nextDraft\)/);
   assert.match(voice, /use the send arrow/);
-  assert.doesNotMatch(voice, /onSend\(/);
   assert.match(route, /matchesLearnerCapability/);
   assert.match(route, /checkRateLimit/);
   assert.match(route, /gateway\.transcriptionModel/);
@@ -138,7 +156,10 @@ test("voice conversation uses Gemini speech with Erinome without an in-app voice
   assert.match(conversation, /const text = await requestTranscription\(form, controller\.signal\)/);
   assert.doesNotMatch(conversation, /compareTranscription|\[Transcription comparison\]/);
   assert.match(conversation, /if \(!enabled\) end\(\)/);
-  assert.match(conversation, /event\.key === "Escape"\) end\(\)/);
+  assert.match(conversation, /event\.key === "Escape"/);
+  assert.match(conversation, /phase !== "listening" \|\| event\.key !== "Enter"/);
+  assert.match(conversation, /event\.preventDefault\(\);\s*finishTurnRef\.current\?\.\(\)/);
+  assert.match(controls, /Listening… Press Enter or tap Done speaking/);
   assert.match(conversation, /playbackResolveRef\.current\?\.\(\)/);
   assert.match(conversation, /const stopSpeech = useCallback\(\(\) => \{/);
   assert.match(conversation, /audioRef\.current\.pause\(\);\s*const resolvePlayback = playbackResolveRef\.current;\s*playbackResolveRef\.current = null;\s*resolvePlayback\?\.\(\);/);
@@ -149,6 +170,9 @@ test("voice conversation uses Gemini speech with Erinome without an in-app voice
   assert.match(workspace, /voiceConversation\.phase !== "idle" \? <VoiceConversationControls/);
   assert.match(controls, /<VoiceWaveform analyser=\{analyser\}/);
   assert.match(controls, /End voice conversation/);
+  const voiceFooter = controls.slice(controls.indexOf('className="mt-3 flex min-h-11'));
+  assert.ok(voiceFooter.indexOf(">End voice conversation</button>") < voiceFooter.indexOf(">Done speaking</button>"));
+  assert.match(voiceFooter, /<div className="ml-auto">[\s\S]*Done speaking/);
   assert.match(controls, /Turning speech into text/);
   assert.match(controls, /const coachTurn = phase === "thinking" \|\| phase === "preparingAudio" \|\| phase === "speaking"/);
   assert.match(controls, /Voice conversation on/);
@@ -335,7 +359,8 @@ test("each live demo run is isolated and separates readable instructions from pr
   assert.match(startRoute, /Assignment-1-learning-outcomes-and-rubrics\.txt/);
   assert.match(startRoute, /Assignment-1-protected-target\.txt/);
   assert.doesNotMatch(startRoute, /has selected the New York City subway/);
-  assert.match(startRoute, /has not necessarily selected a system/);
+  assert.match(startRoute, /has already seen a welcome and suggested starting points/);
+  assert.match(startRoute, /planningOpeningQuestion: null/);
   assert.match(startRoute, /stance: "mentor"/);
   assert.match(startRoute, /sessionPurpose: "assignment_support"/);
   assert.match(startRoute, /01-Graf-agent-based-models\.txt/);

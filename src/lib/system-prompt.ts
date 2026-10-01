@@ -252,8 +252,12 @@ export function buildSystemPromptSections(
     prompt += `\n\nLEARNING OUTCOMES\nThe institutional learning outcomes for this session are: ${session.learningOutcomes}. When providing feedback, reference these outcomes where relevant. In your closing synthesis, note which outcomes the student engaged with.`;
   }
 
-  if (session?.planningOpeningQuestion) {
+  if (session?.planningOpeningQuestion && session.sessionPurpose !== "assignment_support") {
     prompt += `\n\nINSTRUCTOR-PLANNED OPENING QUESTION\nUse this exact prior-knowledge question in the opening exchange: ${session.planningOpeningQuestion}`;
+  }
+
+  if (session?.sessionPurpose === "assignment_support") {
+    prompt += `\n\nASSIGNMENT-SUPPORT OPENING\nThe interface has already welcomed the learner and offered starting points. Treat their first message as their choice, even if they phrase it as a statement rather than a question. If they name a specific concept, explain it plainly before asking one relevant follow-up. Do not repeat the welcome, ask where they want to begin, or list the starting options again. Only ask for direction if their message gives none. This instruction takes precedence over the generic opening-orientation rules above.`;
   }
 
   if (session?.planningTaskInstructions) {
@@ -515,8 +519,9 @@ function getConversationPhase(
   if (currentTurn <= 2) {
     return {
       phase: "orientation",
-      guidance:
-        "PHASE: orientation. Greet, assess prior knowledge, and select the first checkpoint.",
+      guidance: sessionPurpose === "assignment_support"
+        ? "PHASE: assignment-support opening. The interface already welcomed the learner. Follow the specific topic or question they chose; explain a named concept before asking one useful follow-up. Do not repeat the starting menu."
+        : "PHASE: orientation. Greet, assess prior knowledge, and select the first checkpoint.",
     };
   }
 

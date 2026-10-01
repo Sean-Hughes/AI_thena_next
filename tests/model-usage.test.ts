@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   estimateAnthropicCostUsd,
+  estimateOpenAiLunaCostUsd,
   summarizeModelUsage,
 } from "../src/lib/model-usage-math.ts";
 
@@ -16,6 +17,18 @@ test("Anthropic cost estimates use actual tokens and do not double-charge reason
   });
 
   assert.equal(cost, 14.7);
+});
+
+test("Luna demo tutoring uses OpenAI rates without double-charging reasoning", () => {
+  const cost = estimateOpenAiLunaCostUsd({
+    inputTokens: 1_000_000,
+    cacheCreationInputTokens: 1_000_000,
+    cacheReadInputTokens: 1_000_000,
+    outputTokens: 1_000_000,
+    thinkingTokens: 500_000,
+  });
+
+  assert.equal(cost, 0.735);
 });
 
 test("usage summaries aggregate cost, latency, retries, and model mix", () => {

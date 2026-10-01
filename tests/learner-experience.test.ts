@@ -68,6 +68,27 @@ test("assignment orientation and foundational definitions are answered before pr
   assert.match(definition, /foundational clarification/i);
   assert.match(definition, /plain-language explanation/i);
   assert.match(definition, /non-example|nearby concept/i);
+
+  const chosenConcept = buildLearnerResponseSupportInstruction(
+    "Cool, let's start by thinking about what emergent properties are.",
+    0
+  );
+  assert.match(chosenConcept, /foundational clarification/i);
+  assert.match(chosenConcept, /plain-language explanation/i);
+  assert.doesNotMatch(chosenConcept, /asking for help again/i);
+});
+
+test("assignment-support first turns follow the learner's chosen topic instead of restarting orientation", () => {
+  const instruction = buildContextInstruction({
+    lastTopicThread: null,
+    currentAttemptCount: 0,
+    exchangeCount: 0,
+    maxExchanges: 30,
+    sessionPurpose: "assignment_support",
+  });
+  assert.match(instruction, /interface already welcomed the learner/i);
+  assert.match(instruction, /explain a named concept/i);
+  assert.doesNotMatch(instruction, /Greet, assess prior knowledge/);
 });
 
 test("long superficial responses are narrowed to one claim and its support", () => {

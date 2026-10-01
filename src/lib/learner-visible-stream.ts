@@ -1,8 +1,11 @@
 import { stripInternalTags } from "./attempt-tracker.ts";
 
-const STREAM_GUARD_LENGTH = 48;
-const INTERNAL_METADATA_BOUNDARY =
-  /(?:^|\r?\n)\[[A-Z][A-Z_]*:\s*/;
+const INTERNAL_TAG_NAMES = new Set([
+  "MODE", "TOPIC_THREAD", "IS_GENUINE_ATTEMPT", "CHECKPOINT_ID",
+  "CHECKPOINT_STATUS", "DIRECT_ANSWER", "QTYPE", "FEEDBACK_TYPE",
+  "EXPERT_MODEL", "SELF_EXPLAIN_PROMPTED", "COGNITIVE_CONFLICT",
+  "SOFT_REVISIT", "IS_REVISIT_PROBE", "KNOWLEDGE_SCOPE", "SOURCE_IDS", "NOTE",
+]);
 
 function normalizeLearnerText(value: string): string {
   return value.replace(/[\u2014\u2013]/g, " - ");
@@ -10,36 +13,65 @@ function normalizeLearnerText(value: string): string {
 
 /**
  * Streams the learner-facing portion of a tagged tutor response while keeping
- * the private metadata block out of the UI. A short tail is retained so a tag
- * split across model chunks cannot leak to the learner.
+ * private metadata out of the UI, even when a tag occurs mid-sentence or is
+ * split across model chunks. Text following a tag remains visible.
  */
 export class LearnerVisibleStream {
   private pending = "";
-  private metadataStarted = false;
 
   push(delta: string): string {
-    if (!delta || this.metadataStarted) return "";
-
+    if (!delta) return "";
     this.pending += delta;
-    const boundary = this.pending.search(INTERNAL_METADATA_BOUNDARY);
-    if (boundary >= 0) {
-      const visible = this.pending.slice(0, boundary);
-      this.pending = "";
-      this.metadataStarted = true;
-      return normalizeLearnerText(visible);
-    }
-
-    if (this.pending.length <= STREAM_GUARD_LENGTH) return "";
-    const safeLength = this.pending.length - STREAM_GUARD_LENGTH;
-    const visible = this.pending.slice(0, safeLength);
-    this.pending = this.pending.slice(safeLength);
-    return normalizeLearnerText(visible);
+    return this.drain(false);
   }
 
   finish(): string {
-    if (this.metadataStarted) return "";
-    const visible = normalizeLearnerText(stripInternalTags(this.pending));
-    this.pending = "";
-    return visible;
+    return this.drain(true);
+  }
+
+  private drain(final: boolean): string {
+    let visible = "";
+    while (this.pending) {
+      const opening = this.pending.indexOf("[");
+      if (opening < 0) {
+        visible += this.pending;
+        this.pending = "";
+        break;
+      }
+      visible += this.pending.slice(0, opening);
+      this.pending = this.pending.slice(opening);
+
+      const name = /^\[([A-Za-z][A-Za-z0-9_]*)/.exec(this.pending);
+      if (!name) {
+        if (!final && this.pending === "[") break;
+        visible += "[";
+        this.pending = this.pending.slice(1);
+        continue;
+      }
+      if (name[0].length === this.pending.length) {
+        if (final) this.pending = "";
+        break;
+      }
+      if (this.pending[name[0].length] !== ":") {
+        visible += "[";
+        this.pending = this.pending.slice(1);
+        continue;
+      }
+      const isInternalTag = /^[A-Z][A-Z0-9_]*$/.test(name[1]) || INTERNAL_TAG_NAMES.has(name[1].toUpperCase());
+      if (!isInternalTag) {
+        visible += "[";
+        this.pending = this.pending.slice(1);
+        continue;
+      }
+
+      const closing = this.pending.indexOf("]", name[0].length + 1);
+      if (closing < 0) {
+        if (!final) break;
+        this.pending = "";
+        break;
+      }
+      this.pending = this.pending.slice(closing + 1);
+    }
+    return normalizeLearnerText(final ? stripInternalTags(visible) : visible);
   }
 }

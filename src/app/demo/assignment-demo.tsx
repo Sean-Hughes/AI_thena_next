@@ -429,6 +429,7 @@ export function AssignmentDemo() {
   const [pendingReviewAnchorId, setPendingReviewAnchorId] = useState<string | null>(null);
   const [progressReviewError, setProgressReviewError] = useState<string | null>(null);
   const [progressReviewNotice, setProgressReviewNotice] = useState<string | null>(null);
+  const [newlyCreatedReviewId, setNewlyCreatedReviewId] = useState<string | null>(null);
   const [learnerTab, setLearnerTab] = useState<LearnerTab>("conversation");
   const [workDraft, setWorkDraft] = useState("");
   const [workQuestion, setWorkQuestion] = useState("");
@@ -803,6 +804,10 @@ export function AssignmentDemo() {
     hasPotentialReviewableWork(message.content)
   );
   const progressReviewCurrent = Boolean(progressReview && !hasNewReviewableWork);
+
+  useEffect(() => {
+    setNewlyCreatedReviewId(null);
+  }, [learnerTab]);
 
   useEffect(() => {
     setEvidenceSnapshot((current) => {
@@ -1228,9 +1233,11 @@ export function AssignmentDemo() {
       if (!response.ok) {
         throw new Error(data.error || "The coach could not review your progress.");
       }
+      const reviewId = data.id ?? messageId();
+      setNewlyCreatedReviewId(reviewId);
       setProgressReviews((current) => [...current, {
         ...data,
-        id: data.id ?? messageId(),
+        id: reviewId,
         clientRevision: progressReviewRevision,
         anchorAfterMessageId,
       }]);
@@ -1492,6 +1499,7 @@ export function AssignmentDemo() {
                 supportNotice={supportNotice}
                 progressReviews={progressReviews}
                 progressReviewCurrent={progressReviewCurrent}
+                newlyCreatedReviewId={newlyCreatedReviewId}
                 progressReviewLoading={progressReviewLoading}
                 pendingReviewAnchorId={pendingReviewAnchorId}
                 progressReviewError={progressReviewError}
@@ -1867,6 +1875,7 @@ function LearnerView({
   supportNotice,
   progressReviews,
   progressReviewCurrent,
+  newlyCreatedReviewId,
   progressReviewLoading,
   pendingReviewAnchorId,
   progressReviewError,
@@ -1918,6 +1927,7 @@ function LearnerView({
   supportNotice: string | null;
   progressReviews: StoredProgressReview[];
   progressReviewCurrent: boolean;
+  newlyCreatedReviewId: string | null;
   progressReviewLoading: boolean;
   pendingReviewAnchorId: string | null;
   progressReviewError: string | null;
@@ -1959,7 +1969,7 @@ function LearnerView({
 }) {
   const ready = connectionMode === "live" && !readOnly;
   const voiceConversation = useVoiceConversation({ studentSessionId, capabilityToken, onSend: onVoiceSend, enabled: ready && learnerTab === "conversation" });
-  const voice = useRecordedVoiceInput({ draft: input, onDraft: onInput, enabled: ready && !isSending && !voiceConversation.active, studentSessionId, capabilityToken });
+  const voice = useRecordedVoiceInput({ draft: input, onDraft: onInput, onSend, enabled: ready && !isSending && !voiceConversation.active, studentSessionId, capabilityToken });
   const conversationEndRef = useRef<HTMLDivElement>(null);
   const conversationHasRenderedRef = useRef(false);
   const latestProgressReview = progressReviews.at(-1) ?? null;
@@ -2175,7 +2185,7 @@ function LearnerView({
 
         <nav aria-label="Choose how to work with the coach" className="border-b border-black/7 bg-[#fbfaf7] px-5 py-4 sm:px-7">
           <p className="mb-2 text-xs font-semibold text-[#5d6664]">Choose how to work</p>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="learner-mode-options relative grid auto-rows-fr gap-3 sm:grid-cols-2" data-active-mode={learnerTab}>
             <button
               type="button"
               onClick={() => onLearnerTab("conversation")}
@@ -2200,6 +2210,7 @@ function LearnerView({
               </span>
               <span className="mt-1 block text-xs leading-5 text-[#59645f]">Share a draft or section you made. See what is working and choose what to improve.</span>
             </button>
+            <span className="learner-mode-indicator" aria-hidden="true" />
           </div>
         </nav>
 
@@ -2255,6 +2266,7 @@ function LearnerView({
                   id={`learner-progress-review-${review.id}`}
                   review={review}
                   isEarlierReview={review.id !== latestProgressReview?.id || !progressReviewCurrent}
+                  reveal={review.id === newlyCreatedReviewId}
                 />
               ))}
               {progressReviewLoading && pendingReviewAnchorId === message.id ? (
@@ -2325,7 +2337,7 @@ function LearnerView({
                   {studentSessionId && capabilityToken ? <button type="button" onClick={() => { setVoiceDisclosureOpen(false); void voiceConversation.start(); }} disabled={isSending} aria-label="Start a voice conversation" title="Start a voice conversation" className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[#155f64] transition hover:bg-[#edf5f3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64] disabled:opacity-45"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M3 10v4m3-7v10m3-13v16m3-11v6m3-9v12m3-14v20m3-11v2" /></svg></button> : null}
                   {voiceDisclosureOpen ? <div id="voice-input-information" role="group" aria-label="About voice features" className="absolute bottom-full right-0 z-20 mb-3 w-[min(22rem,calc(100vw-3rem))] rounded-2xl border border-[#d6e5e1] bg-white p-4 text-left shadow-[0_12px_34px_rgba(19,55,52,0.14)]">
                     <p className="text-sm font-semibold text-[#263d3a]">Using voice</p>
-                    <p className="mt-1 text-xs leading-5 text-[#526560]">The microphone records one message for you to review before sending. The speech-wave button starts a conversation and plays the coach’s replies aloud. Audio is processed to turn speech into text or play a reply; AI_thena does not save recordings.</p>
+                    <p className="mt-1 text-xs leading-5 text-[#526560]">The microphone records one message. Press Enter while recording to transcribe and send it, or select the checkmark to review the transcript first. The speech-wave button starts a conversation and plays the coach’s replies aloud. Audio is processed to turn speech into text or play a reply; AI_thena does not save recordings.</p>
                     <div className="mt-3 flex justify-end"><button type="button" onClick={() => setVoiceDisclosureOpen(false)} className="rounded-full bg-[#155f64] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#104f53]">Got it</button></div>
                   </div> : null}
                 </> : null}
@@ -2689,10 +2701,12 @@ function LearnerProgressReviewCard({
   id,
   review,
   isEarlierReview,
+  reveal,
 }: {
   id: string;
   review: LearnerProgressReview;
   isEarlierReview: boolean;
+  reveal: boolean;
 }) {
   const hasWork = review.kind === "work_to_review";
 
@@ -2700,7 +2714,7 @@ function LearnerProgressReviewCard({
     <section
       id={id}
       aria-label="Your progress review"
-      className="ml-11 max-w-[82%] rounded-2xl border border-[#155f64]/20 bg-[#f1f8f7] px-5 py-5 text-sm leading-6 text-[#303b38] shadow-sm"
+      className={`ml-11 max-w-[82%] rounded-2xl border border-[#155f64]/20 bg-[#f1f8f7] px-5 py-5 text-sm leading-6 text-[#303b38] shadow-sm ${reveal ? "progress-review-reveal" : ""}`}
     >
       <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#155f64]">Your progress review</p>
       <h3 className="mt-1 font-serif text-[22px] leading-tight">

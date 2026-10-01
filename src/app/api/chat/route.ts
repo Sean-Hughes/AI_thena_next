@@ -1,4 +1,6 @@
 import { after, NextResponse } from "next/server";
+import { gateway } from "@ai-sdk/gateway";
+import { streamText } from "ai7";
 import { ensureDatabaseReady, prisma } from "@/lib/db";
 import { getAnthropic } from "@/lib/anthropic";
 import { MODEL_PRIMARY, selectTutorModel } from "@/lib/models";
@@ -40,6 +42,7 @@ import {
 import { LearnerVisibleStream } from "@/lib/learner-visible-stream";
 import {
   estimateAnthropicCostUsd,
+  estimateOpenAiLunaCostUsd,
   recordModelUsage,
   type TokenUsage,
 } from "@/lib/model-usage";
@@ -65,6 +68,8 @@ const VALID_CHECKPOINT_STATUSES = [
   "deferred",
 ] as const;
 const METADATA_ONLY_RETRY_INSTRUCTION = `Your previous completion contained private metadata but no learner-facing response. Produce the complete learner-facing coaching response now. Write the explanation or feedback first, end with exactly one useful question, and only then append the required private tags. Do not mention this retry or the metadata.`;
+const DEMO_TUTOR_SONNET = "anthropic/claude-sonnet-5.5";
+const DEMO_TUTOR_LUNA = "openai/gpt-6-luna";
 
 function hasCycle(mapValue: { concepts: Array<{ id: string; prerequisites: string[] }> }): boolean {
   const visiting = new Set<string>();
@@ -561,11 +566,24 @@ export async function POST(req: Request) {
     const encoder = new TextEncoder();
     let capturedDiagnosticInput: Parameters<typeof runDiagnostic>[0] | null =
       null;
-    const tutorModel = selectTutorModel({
+    const baselineTutorModel = selectTutorModel({
       learnerMessage: lastUserMessage.content,
       isColleagueDemo,
       supportPreference: activeSupportPreference,
     });
+    // The accepted demo model mix runs on Vercel production via OIDC.
+    // Local development still requires an explicit opt-in and API key.
+    const gatewayDemoModels = isColleagueDemo && (
+      process.env.VERCEL_ENV === "production" ||
+      (process.env.NODE_ENV === "development" &&
+        process.env.DEMO_MODEL_TRIAL === "1" &&
+        Boolean(process.env.AI_GATEWAY_API_KEY))
+    );
+    const isPrimaryTutorTurn = baselineTutorModel === MODEL_PRIMARY;
+    const tutorModel = gatewayDemoModels
+      ? isPrimaryTutorTurn ? DEMO_TUTOR_SONNET : DEMO_TUTOR_LUNA
+      : baselineTutorModel;
+    const useLuna = gatewayDemoModels && tutorModel === DEMO_TUTOR_LUNA;
     const anthropicSystem = [
       {
         type: "text" as const,
@@ -577,9 +595,9 @@ export async function POST(req: Request) {
         text: systemPrompt.dynamic,
       },
     ];
-    const tutorMaxTokens = tutorModel === MODEL_PRIMARY ? 4096 : 1200;
+    const tutorMaxTokens = isPrimaryTutorTurn ? 4096 : 1200;
     const tutorInferenceConfig =
-      tutorModel === MODEL_PRIMARY
+      isPrimaryTutorTurn
         ? {
             thinking: { type: "adaptive" as const, display: "omitted" as const },
             output_config: { effort: "low" as const },
@@ -591,15 +609,27 @@ export async function POST(req: Request) {
     let recoveryUsage: TokenUsage | null = null;
     let retryCount = 0;
     let retryModel: string | null = null;
-    const anthropicStream = await getAnthropic().messages.create({
-      model: tutorModel,
-      system: anthropicSystem,
-      messages: anthropicMessages,
-      max_tokens: tutorMaxTokens,
-      cache_control: { type: "ephemeral" },
-      ...tutorInferenceConfig,
-      stream: true,
-    });
+    const gatewayTutorStream = gatewayDemoModels
+      ? streamText({
+          model: gateway(tutorModel),
+          system: `${systemPrompt.cacheable}\n\n${systemPrompt.dynamic}\n\n` +
+            "The learner already sees the welcome in the interface. If their latest message asks a specific question, answer that question directly; do not repeat the planned opening question or the list of ways to begin.",
+          messages: anthropicMessages,
+          maxOutputTokens: tutorMaxTokens,
+          reasoning: "low",
+        })
+      : null;
+    const anthropicStream = gatewayDemoModels
+      ? null
+      : await getAnthropic().messages.create({
+          model: tutorModel,
+          system: anthropicSystem,
+          messages: anthropicMessages,
+          max_tokens: tutorMaxTokens,
+          cache_control: { type: "ephemeral" },
+          ...tutorInferenceConfig,
+          stream: true,
+        });
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -618,39 +648,56 @@ export async function POST(req: Request) {
             controller.enqueue(encoder.encode(value));
           };
 
-          for await (const event of anthropicStream) {
-            if (event.type === "message_start") {
-              primaryUsage.inputTokens = event.message.usage.input_tokens;
-              primaryUsage.cacheCreationInputTokens =
-                event.message.usage.cache_creation_input_tokens ?? 0;
-              primaryUsage.cacheReadInputTokens =
-                event.message.usage.cache_read_input_tokens ?? 0;
-              primaryUsage.outputTokens = event.message.usage.output_tokens;
-              primaryUsage.thinkingTokens =
-                event.message.usage.output_tokens_details?.thinking_tokens ?? 0;
+          if (gatewayTutorStream) {
+            for await (const chunk of gatewayTutorStream.textStream) {
+              fullResponse += chunk;
+              enqueueLearnerText(learnerStream.push(chunk));
             }
-            if (
-              event.type === "content_block_delta" &&
-              event.delta.type === "text_delta"
-            ) {
-              fullResponse += event.delta.text;
-              enqueueLearnerText(learnerStream.push(event.delta.text));
-            }
-            if (event.type === "message_delta") {
-              if (event.delta.stop_reason) stopReason = event.delta.stop_reason;
-              primaryUsage.inputTokens =
-                event.usage.input_tokens ?? primaryUsage.inputTokens ?? 0;
-              primaryUsage.cacheCreationInputTokens =
-                event.usage.cache_creation_input_tokens ??
-                primaryUsage.cacheCreationInputTokens ??
-                0;
-              primaryUsage.cacheReadInputTokens =
-                event.usage.cache_read_input_tokens ??
-                primaryUsage.cacheReadInputTokens ??
-                0;
-              primaryUsage.outputTokens = event.usage.output_tokens;
-              primaryUsage.thinkingTokens =
-                event.usage.output_tokens_details?.thinking_tokens ?? 0;
+            const usage = await gatewayTutorStream.usage;
+            const cachedRead = usage.inputTokenDetails.cacheReadTokens ?? 0;
+            const cachedWrite = usage.inputTokenDetails.cacheWriteTokens ?? 0;
+            primaryUsage.inputTokens = usage.inputTokenDetails.noCacheTokens ??
+              Math.max(0, (usage.inputTokens ?? 0) - cachedRead - cachedWrite);
+            primaryUsage.cacheCreationInputTokens = cachedWrite;
+            primaryUsage.cacheReadInputTokens = cachedRead;
+            primaryUsage.outputTokens = usage.outputTokens ?? 0;
+            primaryUsage.thinkingTokens = usage.outputTokenDetails.reasoningTokens ?? 0;
+            stopReason = await gatewayTutorStream.finishReason;
+          } else if (anthropicStream) {
+            for await (const event of anthropicStream) {
+              if (event.type === "message_start") {
+                primaryUsage.inputTokens = event.message.usage.input_tokens;
+                primaryUsage.cacheCreationInputTokens =
+                  event.message.usage.cache_creation_input_tokens ?? 0;
+                primaryUsage.cacheReadInputTokens =
+                  event.message.usage.cache_read_input_tokens ?? 0;
+                primaryUsage.outputTokens = event.message.usage.output_tokens;
+                primaryUsage.thinkingTokens =
+                  event.message.usage.output_tokens_details?.thinking_tokens ?? 0;
+              }
+              if (
+                event.type === "content_block_delta" &&
+                event.delta.type === "text_delta"
+              ) {
+                fullResponse += event.delta.text;
+                enqueueLearnerText(learnerStream.push(event.delta.text));
+              }
+              if (event.type === "message_delta") {
+                if (event.delta.stop_reason) stopReason = event.delta.stop_reason;
+                primaryUsage.inputTokens =
+                  event.usage.input_tokens ?? primaryUsage.inputTokens ?? 0;
+                primaryUsage.cacheCreationInputTokens =
+                  event.usage.cache_creation_input_tokens ??
+                  primaryUsage.cacheCreationInputTokens ??
+                  0;
+                primaryUsage.cacheReadInputTokens =
+                  event.usage.cache_read_input_tokens ??
+                  primaryUsage.cacheReadInputTokens ??
+                  0;
+                primaryUsage.outputTokens = event.usage.output_tokens;
+                primaryUsage.thinkingTokens =
+                  event.usage.output_tokens_details?.thinking_tokens ?? 0;
+              }
             }
           }
 
@@ -837,7 +884,9 @@ export async function POST(req: Request) {
             retryCount,
             stopReason,
             estimatedCostUsd:
-              estimateAnthropicCostUsd(tutorModel, primaryUsage) +
+              (useLuna
+                ? estimateOpenAiLunaCostUsd(primaryUsage)
+                : estimateAnthropicCostUsd(tutorModel, primaryUsage)) +
               (recoveryUsage
                 ? estimateAnthropicCostUsd(MODEL_PRIMARY, recoveryUsage)
                 : 0),
@@ -1122,6 +1171,7 @@ export async function POST(req: Request) {
     return new Response(stream, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
+        ...(gatewayDemoModels ? { "X-Demo-Tutor-Model": tutorModel } : {}),
         ...rateLimit.headers,
       },
     });

@@ -1,12 +1,14 @@
 import { prisma } from "./db";
 import {
   estimateAnthropicCostUsd,
+  estimateOpenAiLunaCostUsd,
   MODEL_USAGE_PRICING_VERSION,
   type TokenUsage,
 } from "./model-usage-math";
 
 export {
   estimateAnthropicCostUsd,
+  estimateOpenAiLunaCostUsd,
   MODEL_USAGE_PRICING_VERSION,
   summarizeModelUsage,
   type TokenUsage,
@@ -45,7 +47,9 @@ export async function recordModelUsage(input: {
         retryCount: input.retryCount ?? 0,
         stopReason: input.stopReason ?? null,
         estimatedCostUsd:
-          input.estimatedCostUsd ?? estimateAnthropicCostUsd(input.model, input.usage),
+          input.estimatedCostUsd ?? (input.model === "openai/gpt-6-luna"
+            ? estimateOpenAiLunaCostUsd(input.usage)
+            : estimateAnthropicCostUsd(input.model, input.usage)),
         pricingVersion: MODEL_USAGE_PRICING_VERSION,
       },
     });

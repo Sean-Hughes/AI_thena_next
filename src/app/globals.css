@@ -363,10 +363,61 @@ select {
   animation: voice-status-in 160ms ease-out both;
 }
 
+/* Keep the selection cue separate from the card's existing current state. */
+.learner-mode-indicator {
+  position: absolute;
+  top: 0;
+  left: -7px;
+  width: 3px;
+  height: calc((100% - 0.75rem) / 2);
+  border-radius: 999px;
+  background: #155f64;
+  pointer-events: none;
+  transition: transform 200ms ease-out;
+}
+
+.learner-mode-options[data-active-mode="work"] .learner-mode-indicator {
+  transform: translateY(calc(100% + 0.75rem));
+}
+
+@media (min-width: 640px) {
+  .learner-mode-indicator {
+    top: auto;
+    bottom: -8px;
+    left: 0;
+    width: calc((100% - 0.75rem) / 2);
+    height: 3px;
+  }
+
+  .learner-mode-options[data-active-mode="work"] .learner-mode-indicator {
+    transform: translateX(calc(100% + 0.75rem));
+  }
+}
+
+@keyframes progress-review-reveal {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0 round 16px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 16px);
+  }
+}
+
+.progress-review-reveal {
+  animation: progress-review-reveal 220ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .voice-status-enter,
-  .coach-reply-enter {
+  .coach-reply-enter,
+  .progress-review-reveal {
     animation: none;
+  }
+
+  .learner-mode-indicator {
+    transition: none;
   }
 }
 

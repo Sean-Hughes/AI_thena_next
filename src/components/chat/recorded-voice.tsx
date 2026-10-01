@@ -63,9 +63,10 @@ export function VoiceWaveform({ analyser }: { analyser: AnalyserNode | null }) {
   return <canvas ref={canvasRef} aria-hidden="true" className="h-9 min-w-0 flex-1" />;
 }
 
-export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionId, capabilityToken }: {
+export function useRecordedVoiceInput({ draft, onDraft, onSend, enabled, studentSessionId, capabilityToken }: {
   draft: string;
   onDraft: (value: string) => void;
+  onSend: (value: string) => Promise<string | null | undefined>;
   enabled: boolean;
   studentSessionId: string | null;
   capabilityToken: string | null;
@@ -84,8 +85,10 @@ export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionI
   const generationRef = useRef(0);
   const draftRef = useRef(draft);
   const onDraftRef = useRef(onDraft);
+  const onSendRef = useRef(onSend);
+  const sendAfterTranscriptionRef = useRef(false);
 
-  useEffect(() => { draftRef.current = draft; onDraftRef.current = onDraft; }, [draft, onDraft]);
+  useEffect(() => { draftRef.current = draft; onDraftRef.current = onDraft; onSendRef.current = onSend; }, [draft, onDraft, onSend]);
   useEffect(() => {
     setSupported(Boolean(navigator.mediaDevices && "getUserMedia" in navigator.mediaDevices && "MediaRecorder" in window && "AudioContext" in window));
   }, []);
@@ -104,6 +107,7 @@ export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionI
 
   function cancel() {
     generationRef.current += 1;
+    sendAfterTranscriptionRef.current = false;
     requestRef.current?.abort();
     requestRef.current = null;
     const recorder = recorderRef.current;
@@ -131,9 +135,27 @@ export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionI
     if (monitorRef.current) clearInterval(monitorRef.current);
   }, []);
 
+  useEffect(() => {
+    if (state !== "recording") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing || event.repeat) return;
+      if (event.target instanceof Element && event.target.closest("button, a, [role='button']")) return;
+      event.preventDefault();
+      const recorder = recorderRef.current;
+      if (recorder?.state === "recording") {
+        sendAfterTranscriptionRef.current = true;
+        setState("transcribing");
+        recorder.stop();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [state]);
+
   async function start() {
     if (!enabled || state !== "idle" || !supported) return;
     const generation = ++generationRef.current;
+    sendAfterTranscriptionRef.current = false;
     setNotice(null);
     setNoSignal(false);
     setState("requesting");
@@ -210,6 +232,7 @@ export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionI
   function finish() {
     if (state !== "recording") return;
     if (recorderRef.current?.state === "recording") {
+      sendAfterTranscriptionRef.current = false;
       setState("transcribing");
       recorderRef.current.stop();
     }
@@ -239,8 +262,15 @@ export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionI
       if (!response.ok) throw new Error(payload.error || "Transcription was unavailable. Please try again.");
       if (generation !== generationRef.current) return;
       if (!payload.text?.trim()) throw new Error("I couldn't make out any words. Please try again or type your message.");
-      onDraftRef.current(appendTranscript(draftRef.current, payload.text));
-      setNotice("Transcription added. Review or edit it, then use the send arrow.");
+      const nextDraft = appendTranscript(draftRef.current, payload.text);
+      onDraftRef.current(nextDraft);
+      if (sendAfterTranscriptionRef.current) {
+        sendAfterTranscriptionRef.current = false;
+        setNotice(null);
+        void onSendRef.current(nextDraft);
+      } else {
+        setNotice("Transcription added. Review or edit it, then use the send arrow.");
+      }
     } catch (error) {
       if (generation !== generationRef.current) return;
       setNotice(controller.signal.aborted
@@ -248,6 +278,7 @@ export function useRecordedVoiceInput({ draft, onDraft, enabled, studentSessionI
         : error instanceof Error ? error.message : "Transcription was unavailable. Please try again.");
     } finally {
       if (generation === generationRef.current) {
+        sendAfterTranscriptionRef.current = false;
         requestRef.current = null;
         setState("idle");
       }

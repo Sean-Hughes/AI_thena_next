@@ -169,15 +169,14 @@ async function createDemoSession() {
       demoAssignmentKey: SYSTEMS_SOCIETY_DEMO.id,
       description: SYSTEMS_SOCIETY_DEMO.assignment.goal,
       courseContext:
-        "The learner is taking Systems & Society and has not necessarily selected a system or understood the assignment yet. Begin by helping them locate where they are: understanding the task, learning the concepts and skills, choosing or checking a system, or discussing work they already created. This is assignment support, not a request to produce the paper.",
+        "The learner is taking Systems & Society and has already seen a welcome and suggested starting points in the interface. Follow the topic or question they choose without presenting that menu again. They may still need help understanding the task, learning concepts and skills, choosing or checking a system, or discussing work they created. This is assignment support, not a request to produce the paper.",
       learningGoal: SYSTEMS_SOCIETY_DEMO.assignment.currentTask,
       learningOutcomes:
         "#EvidenceBased - identify and structure relevant evidence\n#SystemAnalysis - analyze decompositions at multiple levels\n#EmergentProperties - identify emergent properties and their causes\n#Professionalism - follow academic and communication conventions\n#Audience - explain the system for an unfamiliar reader",
       maxExchanges: 30,
       stance: "mentor",
       sessionPurpose: "assignment_support",
-      planningOpeningQuestion:
-        "Where would you like to begin: understanding the assignment, explaining the key concepts and skills, choosing or checking a system, or testing an idea? If you have work you have made, the separate work review gives feedback tied to that section.",
+      planningOpeningQuestion: null,
       planningTaskInstructions:
         `Orient before demanding an attempt. Do not assume the learner has chosen a system or understands the assignment. Route support according to their need, then ask for their thinking, diagnose what is missing, and offer the smallest useful scaffold. Support any defensible complex social system. Explain the full assignment, learning outcomes, concepts, and rubric when asked. Preserve learner ownership and do not write the assignment for them.\n\n${DEMO_TUTOR_VOICE}`,
       planningIntendedOutput:

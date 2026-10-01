@@ -37,6 +37,9 @@ const ORIENTATION_REQUEST_PATTERN =
 const FOUNDATIONAL_CLARIFICATION_PATTERN =
   /\b(?:what (?:is|are|does)|define|explain|meaning of|not (?:sure|clear))\b.{0,70}\b(?:complex social system|complex|complicated|system ?analysis|emergent propert(?:y|ies)|agent|attribute|micro|meso|macro)\b/i;
 
+const CONCEPT_START_PATTERN =
+  /\b(?:start|begin|focus|talk|learn|understand|explore)\b.{0,70}\b(?:complex social systems?|complexity|system ?analysis|emergent propert(?:y|ies)|agents?|attributes?|micro|meso|macro)\b/i;
+
 export function isHelpRequest(value: string): boolean {
   return HELP_REQUEST_PATTERN.test(value);
 }
@@ -54,7 +57,8 @@ export function buildLearnerResponseSupportInstruction(
   const words = learnerMessage.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   const orientationRequest = ORIENTATION_REQUEST_PATTERN.test(learnerMessage);
-  const foundationalClarification = FOUNDATIONAL_CLARIFICATION_PATTERN.test(learnerMessage);
+  const foundationalClarification = FOUNDATIONAL_CLARIFICATION_PATTERN.test(learnerMessage) ||
+    CONCEPT_START_PATTERN.test(learnerMessage);
 
   if (orientationRequest) {
     lines.push(

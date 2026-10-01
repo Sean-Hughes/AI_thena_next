@@ -14,7 +14,7 @@ export function RecordedVoiceControls({ state, analyser, noSignal, onCancel, onF
   const status = state === "requesting"
     ? "Waiting for microphone permission…"
     : recording
-      ? "Recording"
+      ? "Recording · Enter to send"
       : transcribing
         ? "Turning speech into text…"
         : "";
@@ -34,7 +34,7 @@ export function RecordedVoiceControls({ state, analyser, noSignal, onCancel, onF
         </div>
         {recording ? <>
           <button type="button" onClick={onCancel} aria-label="Discard recording" title="Discard recording" className="group flex h-11 w-11 flex-none items-center justify-center text-[#334a47] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64]"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#edf3f1] transition group-hover:bg-[#dceae6]"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M4 4 20 20M20 4 4 20" /></svg></span></button>
-          <button type="button" onClick={onFinish} aria-label="Finish recording and transcribe" title="Finish recording and transcribe" className="group flex h-11 w-11 flex-none items-center justify-center text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64]"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#155f64] transition group-hover:bg-[#104f53]"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="m4 12 5 5L20 6" /></svg></span></button>
+          <button type="button" onClick={onFinish} aria-label="Finish recording and review transcript" title="Finish recording and review transcript" className="group flex h-11 w-11 flex-none items-center justify-center text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64]"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#155f64] transition group-hover:bg-[#104f53]"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="m4 12 5 5L20 6" /></svg></span></button>
         </> : <button type="button" onClick={onCancel} className="flex h-11 flex-none items-center rounded-full px-3 text-xs font-semibold text-[#155f64] transition hover:bg-[#edf5f3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#155f64]">Cancel</button>}
       </div>
       {recording && noSignal ? <p role="alert" className="pt-2 text-xs leading-5 text-[#955341]">No microphone sound detected. Check the selected input device in your browser or computer.</p> : null}

@@ -136,7 +136,17 @@ export function useVoiceConversation({ studentSessionId, capabilityToken, onSend
   useEffect(() => () => cleanup(), [cleanup]);
   useEffect(() => {
     if (phase === "idle") return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") end(); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        end();
+        return;
+      }
+      if (phase !== "listening" || event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing || event.repeat) return;
+      if (event.target instanceof Element && event.target.closest("button, a, [role='button']")) return;
+      event.preventDefault();
+      finishTurnRef.current?.();
+    };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [phase, end]);

@@ -46,5 +46,8 @@ next-env.d.ts
 /next.db
 /prisma/*.db
 
+# local-only encrypted gateway trial credential
+/.local-model-trial-key.xml
+
 # clerk configuration (can include secrets)
 /.clerk/

@@ -36,6 +36,17 @@ test("stable tutor context is separated from turn-specific source passages", () 
   assert.match(sections.dynamic, /turn-specific source passage/i);
 });
 
+test("assignment-support prompt treats the welcome as complete and does not replay a planned menu", () => {
+  const sections = buildSystemPromptSections([], false, {
+    sessionPurpose: "assignment_support",
+    planningOpeningQuestion: "Where would you like to begin: assignment, concepts, or a system?",
+  });
+  assert.match(sections.cacheable, /ASSIGNMENT-SUPPORT OPENING/);
+  assert.match(sections.cacheable, /Treat their first message as their choice/);
+  assert.doesNotMatch(sections.cacheable, /Use this exact prior-knowledge question/);
+  assert.doesNotMatch(sections.cacheable, /Where would you like to begin:/);
+});
+
 test("diagnostics skip low-evidence requests and run for learner reasoning", () => {
   assert.equal(
     shouldRunDiagnostic({
@@ -91,6 +102,7 @@ test("stable assignment questions receive exact configuration-backed guidance", 
     ),
     null
   );
+  assert.equal(classifyAssignmentOrientationRequest("Cool, let's start by thinking about what emergent properties are."), null);
 
   const overview = buildAssignmentOrientationResponse(
     "I'm new to this. What exactly do I need to do?"
@@ -142,7 +154,7 @@ test("metadata-only tutor completions are regenerated and never shown as a lost 
   assert.match(route, /METADATA_ONLY_RETRY_INSTRUCTION/);
   assert.match(route, /if \(!parsedResponse\.cleanedText\.trim\(\)\)/);
   assert.match(route, /model: MODEL_PRIMARY/);
-  assert.match(route, /tutorModel === MODEL_PRIMARY \? 4096 : 1200/);
+  assert.match(route, /isPrimaryTutorTurn \? 4096 : 1200/);
   assert.match(route, /type: "adaptive"/);
   assert.match(route, /display: "omitted"/);
   assert.match(route, /effort: "low"/);
@@ -153,6 +165,22 @@ test("metadata-only tutor completions are regenerated and never shown as a lost 
   assert.doesNotMatch(route, /I lost the thread before I could give you a useful response/);
   assert.match(prompt, /A response containing only tags is invalid/);
   assert.match(prompt, /learner-facing response must come first/i);
+});
+
+test("the Sonnet 5.5 and Luna demo mix runs in production or opted-in local development", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const route = await readFile(
+    new URL("../src/app/api/chat/route.ts", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(route, /process\.env\.VERCEL_ENV === "production"/);
+  assert.match(route, /process\.env\.NODE_ENV === "development"/);
+  assert.match(route, /process\.env\.DEMO_MODEL_TRIAL === "1"/);
+  assert.match(route, /gatewayDemoModels = isColleagueDemo/);
+  assert.match(route, /anthropic\/claude-sonnet-5\.5/);
+  assert.match(route, /gateway\(tutorModel\)/);
+  assert.match(route, /learnerStream\.push\(chunk\)/);
 });
 
 test("the instructor snapshot keeps private usage telemetry separate from learner coaching", async () => {
@@ -219,6 +247,45 @@ test("learner streaming hides split metadata tags and preserves visible spacing"
   assert.match(visible, /people whose actions affect one another/);
   assert.match(visible, /interactions change\./);
   assert.doesNotMatch(visible, /KNOWLEDGE_SCOPE|SOURCE_IDS/);
+});
+
+test("learner streaming removes inline internal tags without losing later coaching text", () => {
+  const stream = new LearnerVisibleStream();
+  const chunks = [
+    "The team-wide pattern can emerge through repeated interactions. [FEEDBACK_",
+    "TYPE: extension]\n[CHECKPOINT_STATUS: cmupptzt0002qvwbze5j4opgx|probing]",
+    "\nI'm pushing on this because the pattern matters.\n\nWhat supports your example?",
+  ];
+  const visible = chunks.map((chunk) => stream.push(chunk)).join("") + stream.finish();
+
+  assert.match(visible, /repeated interactions\./);
+  assert.match(visible, /I'm pushing on this because the pattern matters/);
+  assert.match(visible, /What supports your example\?/);
+  assert.doesNotMatch(visible, /FEEDBACK_TYPE|CHECKPOINT_STATUS|cmupptzt/);
+});
+
+test("learner streaming hides inline source IDs and incomplete private tags", () => {
+  const stream = new LearnerVisibleStream();
+  const visible = [
+    "The parts influence one another. [SOURCE_",
+    "IDS: 67e54ac87394b11ce473] Which example would help? [KNOWLEDGE_",
+  ].map((chunk) => stream.push(chunk)).join("") + stream.finish();
+
+  assert.match(visible, /The parts influence one another\./);
+  assert.match(visible, /Which example would help\?/);
+  assert.doesNotMatch(visible, /SOURCE_|67e54ac|KNOWLEDGE_/);
+});
+
+test("learner streaming hides case-varied private tags but preserves ordinary bracket labels", () => {
+  const stream = new LearnerVisibleStream();
+  const visible = [
+    "[Example: a basketball team] can change over time. [source_",
+    "ids: 67e54ac87394b11ce473] What happens next?",
+  ].map((chunk) => stream.push(chunk)).join("") + stream.finish();
+
+  assert.match(visible, /\[Example: a basketball team\]/);
+  assert.match(visible, /What happens next\?/);
+  assert.doesNotMatch(visible, /source_ids|67e54ac/i);
 });
 
 test("learner streaming gives replacement hyphens readable spacing", () => {
