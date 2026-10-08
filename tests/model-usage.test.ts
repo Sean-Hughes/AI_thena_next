@@ -31,6 +31,20 @@ test("Luna demo tutoring uses OpenAI rates without double-charging reasoning", (
   assert.equal(cost, 0.735);
 });
 
+test("Haiku 5.5 uses its lower short-context rates without double-charging reasoning", () => {
+  const usage = {
+    inputTokens: 1_000_000,
+    cacheCreationInputTokens: 1_000_000,
+    cacheReadInputTokens: 1_000_000,
+    outputTokens: 1_000_000,
+    thinkingTokens: 500_000,
+  };
+
+  assert.equal(estimateAnthropicCostUsd("claude-haiku-5-5", usage), 0.735);
+  assert.equal(estimateAnthropicCostUsd("anthropic/claude-haiku-5.5", usage), 0.735);
+  assert.equal(estimateAnthropicCostUsd("claude-haiku-4-5-20251001", usage), 7.35);
+});
+
 test("usage summaries aggregate cost, latency, retries, and model mix", () => {
   const summary = summarizeModelUsage([
     {

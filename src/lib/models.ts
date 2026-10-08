@@ -21,12 +21,11 @@ export const MODEL_PRIMARY =
  * Fast model: used for diagnostics, checkpoint linting, question suggestions,
  * misconception clustering, and prerequisite-map suggestions.
  *
- * `claude-3-5-haiku-latest` has been retired by Anthropic and now returns 404s.
- * Use the current Haiku 4.5 alias by default so fast-path features keep working
- * in both local dev and Vercel unless an explicit override is set.
+ * Haiku 5.5 is the default for fast-path features in local development and
+ * Vercel unless an explicit override is set.
  */
 export const MODEL_FAST =
-  process.env.ANTHROPIC_MODEL_FAST ?? "claude-haiku-4-5-20251001";
+  process.env.ANTHROPIC_MODEL_FAST ?? "claude-haiku-5-5";
 
 export function selectTutorModel(input: {
   learnerMessage: string;

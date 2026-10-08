@@ -255,6 +255,8 @@ Respond ONLY with valid JSON:
   const response = await getAnthropic().messages.create({
     model: MODEL_FAST,
     max_tokens: 1800,
+    thinking: { type: "disabled" },
+    output_config: { effort: "low" },
     system: systemPrompt,
     messages: [
       {
@@ -267,7 +269,7 @@ Respond ONLY with valid JSON:
     ],
   });
 
-  const content = response.content[0];
+  const content = response.content.find((block) => block.type === "text");
   if (!content || content.type !== "text") {
     throw new Error("Suggestion model returned no text content.");
   }

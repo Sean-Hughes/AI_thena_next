@@ -1,4 +1,4 @@
-export const MODEL_USAGE_PRICING_VERSION = "anthropic-openai-2026-10-01";
+export const MODEL_USAGE_PRICING_VERSION = "anthropic-openai-2026-10-08";
 
 export type TokenUsage = {
   inputTokens?: number;
@@ -11,10 +11,13 @@ export type TokenUsage = {
 const ANTHROPIC_PRICING_PER_MILLION = {
   sonnet: { input: 2, cacheWrite: 2.5, cacheRead: 0.2, output: 10 },
   haiku: { input: 1, cacheWrite: 1.25, cacheRead: 0.1, output: 5 },
+  haiku55: { input: 0.1, cacheWrite: 0.125, cacheRead: 0.01, output: 0.5 },
 } as const;
 
 function modelFamily(model: string) {
-  return model.toLowerCase().includes("haiku") ? "haiku" : "sonnet";
+  const id = model.toLowerCase();
+  if (id.includes("haiku-5-5") || id.includes("haiku-5.5")) return "haiku55";
+  return id.includes("haiku") ? "haiku" : "sonnet";
 }
 
 export function estimateAnthropicCostUsd(model: string, usage: TokenUsage) {

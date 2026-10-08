@@ -166,10 +166,12 @@ ${session.readings
     const response = await getAnthropic().messages.create({
       model: MODEL_FAST,
       max_tokens: 1024,
+      thinking: { type: "disabled" },
+      output_config: { effort: "low" },
       messages: [{ role: "user", content: prompt }],
     });
 
-    const content = response.content[0];
+    const content = response.content.find((block) => block.type === "text");
     if (!content || content.type !== "text") {
       throw new Error("Model returned no text content.");
     }

@@ -42,7 +42,6 @@ import {
 import { LearnerVisibleStream } from "@/lib/learner-visible-stream";
 import {
   estimateAnthropicCostUsd,
-  estimateOpenAiLunaCostUsd,
   recordModelUsage,
   type TokenUsage,
 } from "@/lib/model-usage";
@@ -69,7 +68,7 @@ const VALID_CHECKPOINT_STATUSES = [
 ] as const;
 const METADATA_ONLY_RETRY_INSTRUCTION = `Your previous completion contained private metadata but no learner-facing response. Produce the complete learner-facing coaching response now. Write the explanation or feedback first, end with exactly one useful question, and only then append the required private tags. Do not mention this retry or the metadata.`;
 const DEMO_TUTOR_SONNET = "anthropic/claude-sonnet-5.5";
-const DEMO_TUTOR_LUNA = "openai/gpt-6-luna";
+const DEMO_TUTOR_HAIKU = "anthropic/claude-haiku-5.5";
 
 function hasCycle(mapValue: { concepts: Array<{ id: string; prerequisites: string[] }> }): boolean {
   const visiting = new Set<string>();
@@ -581,9 +580,8 @@ export async function POST(req: Request) {
     );
     const isPrimaryTutorTurn = baselineTutorModel === MODEL_PRIMARY;
     const tutorModel = gatewayDemoModels
-      ? isPrimaryTutorTurn ? DEMO_TUTOR_SONNET : DEMO_TUTOR_LUNA
+      ? isPrimaryTutorTurn ? DEMO_TUTOR_SONNET : DEMO_TUTOR_HAIKU
       : baselineTutorModel;
-    const useLuna = gatewayDemoModels && tutorModel === DEMO_TUTOR_LUNA;
     const anthropicSystem = [
       {
         type: "text" as const,
@@ -602,7 +600,10 @@ export async function POST(req: Request) {
             thinking: { type: "adaptive" as const, display: "omitted" as const },
             output_config: { effort: "low" as const },
           }
-        : {};
+        : {
+            thinking: { type: "disabled" as const },
+            output_config: { effort: "low" as const },
+          };
     const requestStartedAt = Date.now();
     let firstVisibleTextAt: number | null = null;
     const primaryUsage: TokenUsage = {};
@@ -884,9 +885,7 @@ export async function POST(req: Request) {
             retryCount,
             stopReason,
             estimatedCostUsd:
-              (useLuna
-                ? estimateOpenAiLunaCostUsd(primaryUsage)
-                : estimateAnthropicCostUsd(tutorModel, primaryUsage)) +
+              estimateAnthropicCostUsd(tutorModel, primaryUsage) +
               (recoveryUsage
                 ? estimateAnthropicCostUsd(MODEL_PRIMARY, recoveryUsage)
                 : 0),

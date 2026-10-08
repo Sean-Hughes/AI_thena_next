@@ -335,6 +335,8 @@ export async function runDiagnostic(input: DiagnosticInput): Promise<void> {
     const response = await getAnthropic().messages.create({
       model: MODEL_FAST,
       max_tokens: 800,
+      thinking: { type: "disabled" },
+      output_config: { effort: "low" },
       system: [
         {
           type: "text",

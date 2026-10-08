@@ -167,7 +167,7 @@ test("metadata-only tutor completions are regenerated and never shown as a lost 
   assert.match(prompt, /learner-facing response must come first/i);
 });
 
-test("the Sonnet 5.5 and Luna demo mix runs in production or opted-in local development", async () => {
+test("the Sonnet 5.5 and Haiku 5.5 demo mix runs in production or opted-in local development", async () => {
   const { readFile } = await import("node:fs/promises");
   const route = await readFile(
     new URL("../src/app/api/chat/route.ts", import.meta.url),
@@ -179,6 +179,8 @@ test("the Sonnet 5.5 and Luna demo mix runs in production or opted-in local deve
   assert.match(route, /process\.env\.DEMO_MODEL_TRIAL === "1"/);
   assert.match(route, /gatewayDemoModels = isColleagueDemo/);
   assert.match(route, /anthropic\/claude-sonnet-5\.5/);
+  assert.match(route, /anthropic\/claude-haiku-5\.5/);
+  assert.doesNotMatch(route, /openai\/gpt-6-luna/);
   assert.match(route, /gateway\(tutorModel\)/);
   assert.match(route, /learnerStream\.push\(chunk\)/);
 });

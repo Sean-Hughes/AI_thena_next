@@ -185,6 +185,8 @@ async function buildSemanticGroups(bin: Bin): Promise<SemanticGroup[]> {
     const response = await getAnthropic().messages.create({
       model: MODEL_FAST,
       max_tokens: 500,
+      thinking: { type: "disabled" },
+      output_config: { effort: "low" },
       messages: [
         {
           role: "user",
